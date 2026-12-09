@@ -1,8 +1,8 @@
 name: Apply patch and build
 
 # Temporary helper: a runner outside this chat fetches a patch, applies it with
-# `git am`, builds the app, and publishes the release APK so it can be installed
-# from a direct link.
+# `git am`, pushes the branch, builds the app, and publishes the release APK so
+# it can be installed from a direct link.
 on:
   push:
     branches: ["ci/patch"]
@@ -10,7 +10,7 @@ on:
 
 jobs:
   apply:
-    name: Apply patch, build, publish
+    name: Apply patch, push branch, build, publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,6 +29,9 @@ jobs:
           git config user.email "LandonMoran@users.noreply.github.com"
           git checkout -B feature/granular-settings origin/main
           git am apply.patch
+
+      - name: Push the branch
+        run: git push --force origin feature/granular-settings
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
