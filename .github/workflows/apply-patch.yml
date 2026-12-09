@@ -2,7 +2,8 @@ name: Apply patch and build
 
 # Temporary helper: a runner outside this chat fetches a patch, applies it with
 # `git am`, pushes the result, and builds the app to prove it compiles and to
-# report the APK sizes.
+# report the APK sizes. The patch must not touch workflow files: the runner's
+# token may not push those.
 on:
   push:
     branches: ["ci/patch"]
