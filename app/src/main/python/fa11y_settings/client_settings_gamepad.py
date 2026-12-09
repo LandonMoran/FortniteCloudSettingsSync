@@ -187,7 +187,11 @@ def look_entries(save: Save) -> List[Tuple[str, List[dict]]]:
                                                                {'value': 'off', 'label': 'Off'}])
         elif kind in ENUM_CHOICES:
             def choice_label(n: str) -> str:
-                return split_words(n).replace(' plus', '+')
+                text = split_words(n).replace(' plus', '+')
+                if kind == SENSITIVITY_ENUM:
+                    # The menu counts the presets 1 to 10 (1 Slow ... 10 Insane).
+                    return f'{SENSITIVITY_PRESETS.index(n) + 1} {text}'
+                return text
             shown = f" ({choice_label(known.split('::')[-1])})" if isinstance(known, str) else ''
             entry.update(kind='choice', value=value, choices=[{'value': DEFAULT, 'label': 'Game default' + shown}] + [
                 {'value': f'{kind}::{n}', 'label': choice_label(n)} for n in ENUM_CHOICES[kind]])
