@@ -1,0 +1,28 @@
+name: Apply sign-in retry patch
+
+on:
+  push:
+    branches: [ "feature/login-retry" ]
+    paths:
+      - "ci/login-retry.patch"
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/login-retry
+
+      - name: Apply the patch and push it
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --verbose ci/login-retry.patch
+          rm -f ci/login-retry.patch .github/workflows/apply-login-retry.yml
+          git add -A
+          git commit -m "Read the code page again, and log where sign-in stops"
+          git push origin HEAD:feature/login-retry
