@@ -31,7 +31,7 @@ cloud-storage logic matches the desktop tool exactly.
 
 1. Go to the [**latest release**](https://github.com/LandonMoran/FortniteCloudSettingsSync/releases/latest).
 2. Download the **`FortniteCloudSync-v…-release.apk`** asset (the smaller, optimized
-   build — ~22 MB).
+   build — ~13 MB).
 3. Open it on your phone and allow "install unknown apps" if prompted.
 
 Notes:
