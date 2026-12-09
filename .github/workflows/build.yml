@@ -5,6 +5,7 @@ on:
     branches: [ "main", "claude/**" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -52,21 +53,21 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
 
-      # Publish the release APK to a rolling "android-latest" release so it can be
-      # installed directly from a stable link (no zip, no extraction):
-      #   https://github.com/<owner>/<repo>/releases/download/android-latest/app-release.apk
+      # Publish the release APK to a rolling release so it can be installed from a
+      # stable link (no zip, no extraction):
+      #   https://github.com/<owner>/<repo>/releases/download/android-latest-settings/app-release.apk
       # The release build is code-shrunk by R8 and is about half the size of the
       # debug build. It is signed with the committed key, which every earlier
       # build also used, so it updates an installed app in place.
-      # Only on direct pushes (not pull requests).
+      # On direct pushes and on a run started by hand (not on pull requests).
       - name: Publish rolling release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-latest
-          name: Latest Android build (release)
+          tag_name: android-latest-settings
+          name: Settings editor build (release)
           prerelease: true
           body: |
-            Automatically built from `${{ github.ref_name }}` (${{ github.sha }}).
+            Built from `${{ github.ref_name }}` (`${{ github.sha }}`).
             Tap **app-release.apk** below on your phone to install or update in place.
           files: app/build/outputs/apk/release/app-release.apk
