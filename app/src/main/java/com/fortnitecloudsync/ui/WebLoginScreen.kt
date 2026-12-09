@@ -78,6 +78,7 @@ fun WebLoginScreen(
 ) {
     var loading by remember { mutableStateOf(true) }
     var captured by remember { mutableStateOf(false) }
+    var finishing by remember { mutableStateOf(false) }
     var banner by remember { mutableStateOf<String?>(null) }
     var showRetry by remember { mutableStateOf(false) }
     var loginUrl by remember { mutableStateOf("") }
@@ -107,46 +108,67 @@ fun WebLoginScreen(
                     // Only the page path goes to the log: a sign-in URL can carry a code.
                     onLog("Page loaded: ${pagePath(url)}")
                     if (captured) return
-                    view.evaluateJavascript(JS_READ_PAGE) { raw ->
-                        val value = runCatching { JSONTokener(raw).nextValue() as? String }
-                            .getOrNull() ?: return@evaluateJavascript
-                        val page = runCatching { JSONObject(value) }.getOrNull()
-                            ?: return@evaluateJavascript
-                        val text = page.optString("t", "")
-                        val source = page.optString("s", "")
-                        scope.launch {
-                            val step = try {
-                                withContext(Dispatchers.IO) {
-                                    PythonBackend.readSignInPage(url ?: "", text, source)
-                                }
-                            } catch (e: Exception) {
-                                onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
-                                return@launch
-                            }
-                            when (step.action) {
-                                "code" -> {
-                                    val code = step.code
-                                    if (!captured && !code.isNullOrBlank()) {
-                                        captured = true
-                                        onLog("✅ Captured the Epic sign-in code")
-                                        onCodeCaptured(code)
+                    val read: () -> Unit = {
+                        view.evaluateJavascript(JS_READ_PAGE) { raw ->
+                            val value = runCatching { JSONTokener(raw).nextValue() as? String }
+                                .getOrNull() ?: return@evaluateJavascript
+                            val page = runCatching { JSONObject(value) }.getOrNull()
+                                ?: return@evaluateJavascript
+                            val text = page.optString("t", "")
+                            val source = page.optString("s", "")
+                            scope.launch {
+                                val step = try {
+                                    withContext(Dispatchers.IO) {
+                                        PythonBackend.readSignInPage(url ?: "", text, source)
                                     }
-                                }
-                                "load" -> {
-                                    if (step.message != null) banner = step.message
-                                    step.url?.let { next ->
-                                        onLog("Following Epic's redirect")
-                                        view.loadUrl(next)
-                                    }
-                                }
-                                "stop" -> {
-                                    banner = step.message
+                                } catch (e: Exception) {
+                                    onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
+                                    banner = "The sign-in reader failed: ${e.message ?: "unknown error"}"
                                     showRetry = true
-                                    onLog("⚠️ Epic did not sign this browser in to Fortnite")
+                                    return@launch
                                 }
-                                else -> Unit
+                                when (step.action) {
+                                    "code" -> {
+                                        val code = step.code
+                                        if (!captured && !code.isNullOrBlank()) {
+                                            captured = true
+                                            finishing = true
+                                            banner = "Signing you in with Epic…"
+                                            showRetry = false
+                                            onLog("✅ Captured the Epic sign-in code")
+                                            onCodeCaptured(code)
+                                        }
+                                    }
+                                    "load" -> {
+                                        if (step.message != null) banner = step.message
+                                        step.url?.let { next ->
+                                            onLog("Following Epic's redirect")
+                                            view.loadUrl(next)
+                                        }
+                                    }
+                                    "stop" -> {
+                                        banner = step.message
+                                        showRetry = true
+                                        onLog("⚠️ Epic did not sign this browser in to Fortnite")
+                                    }
+                                    else -> {
+                                        // Epic's page is still working: say so, so the screen
+                                        // does not look frozen while a code is filled in.
+                                        if (banner == null) {
+                                            banner = "Finish signing in on the page. " +
+                                                "The app carries on by itself."
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+                    // Epic's redirect page fills its answer in after the page load, so
+                    // give it a moment before reading, or a fresh code is missed.
+                    if ((url ?: "").contains("/id/api/redirect")) {
+                        view.postDelayed({ if (!captured) read() }, 1200)
+                    } else {
+                        read()
                     }
                 }
 
@@ -213,17 +235,19 @@ fun WebLoginScreen(
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(end = 8.dp)
                         )
-                        if (showRetry) {
+                        if (showRetry || finishing) {
                             TextButton(onClick = {
                                 banner = null
                                 showRetry = false
+                                finishing = false
+                                captured = false
                                 scope.launch {
                                     runCatching {
                                         withContext(Dispatchers.IO) { PythonBackend.resetSignIn() }
                                     }
                                     if (loginUrl.isNotBlank()) webView.loadUrl(loginUrl)
                                 }
-                            }) { Text("Try again") }
+                            }) { Text(if (finishing) "Start over" else "Try again") }
                         }
                     }
                 }

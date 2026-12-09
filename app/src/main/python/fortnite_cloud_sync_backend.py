@@ -11,14 +11,14 @@ import json
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import requests
 
 
 CLIENT_ID = "ec684b8c687f479fadea3cb2ad83f5c6"
 CLIENT_SECRET = "e1f31c211f28413186262d37a13fc84d"
-ACCOUNT_BASE_URL = "https://account-public-service-prod.ol.epicgames.com"
+ACCOUNT_BASE_URL = "https://account-public-service-prod03.ol.epicgames.com"
 FORTNITE_BASE_URL = "https://fortnite-public-service-prod11.ol.epicgames.com"
 AUTHORIZATION_URL = (
     "https://www.epicgames.com/id/logout?redirectUrl=https%3A//www.epicgames.com/id/login%3F"
@@ -43,8 +43,9 @@ REDIRECT_URL_FIELD_PATTERN = re.compile(
 RAW_CODE_PATTERN = re.compile(r"^[a-zA-Z0-9]{20,40}$")
 FALLBACK_RAW_CODE_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{20,512}$")
 
-# Request timeout: (connect, read) seconds, matching original OkHttp settings.
-_REQUEST_TIMEOUT = (30, 60)
+# Request timeout: (connect, read) seconds. Short enough that a dead connection
+# shows an error in the app instead of leaving the screen waiting.
+_REQUEST_TIMEOUT = (15, 30)
 
 
 def _auth_header() -> str:
@@ -165,7 +166,8 @@ class EpicGamesAuth:
         }
         data = {
             "grant_type": "authorization_code",
-            "code": exchange_code,
+            # A code can arrive still URL-encoded from the page link.
+            "code": unquote(exchange_code),
             "token_type": "eg1",
         }
 

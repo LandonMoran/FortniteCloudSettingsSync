@@ -34,6 +34,17 @@ All notable changes to this project are documented here.
   reports how long it took (`ms`), and the app logs a warning when a change takes
   more than 120 ms.
 
+### Fixed
+- **Sign-in no longer stops after the code is read.** The sign-in page closed the moment
+  the code was found, and the code was then traded for a token with no time limit and
+  no message, so a slow or refused exchange looked like a freeze. The page now stays
+  open and says "Signing you in with Epic…", the exchange gives up after 45 seconds
+  with a clear message, and **Start over** gets a fresh code. The token request now
+  uses the host FA11y uses, shorter timeouts, and unquoted codes.
+- The sign-in page now says to finish signing in on the page (two-step codes included)
+  instead of looking idle, and Epic's redirect page is read 1.2 s after it loads, so a
+  code that the page fills in late is not missed.
+
 ## [1.0.1] - 2026-06-25
 
 ### Changed

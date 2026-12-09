@@ -46,11 +46,11 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showWebLogin && !state.isAuthenticated) {
+                        // The sign-in page stays on screen while the code is exchanged, so
+                        // the progress and any failure are visible. It goes away by itself
+                        // once the state says the account is signed in.
                         WebLoginScreen(
-                            onCodeCaptured = { captured ->
-                                showWebLogin = false
-                                viewModel.authenticate(captured)
-                            },
+                            onCodeCaptured = { captured -> viewModel.authenticate(captured) },
                             onCancel = { showWebLogin = false },
                             onLog = { msg -> viewModel.appendLog(msg) }
                         )

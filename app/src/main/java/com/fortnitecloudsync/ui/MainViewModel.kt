@@ -15,11 +15,13 @@ import com.fortnitecloudsync.data.model.SettingsGroup
 import com.fortnitecloudsync.data.model.SettingsTab
 import com.fortnitecloudsync.data.python.PythonBackend
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
@@ -80,7 +82,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             log("🔑 Authorization code extracted: ${code.take(6)}...${code.takeLast(4)}")
             log("🔄 Authenticating with Epic Games...")
 
-            authRepository.exchangeCode(code)
+            // The code exchange is a network call inside the embedded Python. Give it a
+            // hard limit so a dead connection can never leave the screen spinning.
+            val result = try {
+                withTimeout(45_000) { authRepository.exchangeCode(code) }
+            } catch (e: TimeoutCancellationException) {
+                log("❌ Epic did not answer within 45 seconds.")
+                log("Check your connection, then sign in again to get a fresh code.")
+                return@launchWithLoading
+            }
+
+            result
                 .onSuccess { message ->
                     log(message)
                     _state.value = _state.value.copy(isAuthenticated = true)
@@ -88,8 +100,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { e ->
                     log("❌ Authentication failed: ${e.message}")
-                    log("⚠️ Epic codes are single-use and expire in ~5 min.")
-                    log("Tap 'Login with Epic Games' to get a FRESH code, then Authenticate right away. Do not reuse a code.")
+                    log("⚠️ Epic codes are single-use and expire in about 5 minutes.")
+                    log("Sign in again to get a fresh code, and try again right away.")
                 }
         }
     }
