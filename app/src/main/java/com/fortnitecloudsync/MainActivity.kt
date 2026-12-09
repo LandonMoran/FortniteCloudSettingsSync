@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
                             onDownload = { file -> viewModel.downloadFile(this@MainActivity, file) },
                             onDownloadAll = { viewModel.downloadAllFiles(this@MainActivity) },
                             onUpload = { uploadLauncher.launch(arrayOf("*/*")) },
-                            onEditSettings = { viewModel.openSettingsEditor() },
+                            onEditSettings = { fileName -> viewModel.openSettingsEditor(fileName) },
                             onDelete = { file -> viewModel.deleteFile(file) },
                             onLogout = { viewModel.logout() },
                             formatSize = { viewModel.formatFileSize(it) },

@@ -284,15 +284,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Fortnite's own settings, edited outside the game -----------------------------------------
 
-    /** Download ClientSettings.Sav and open the settings editor on it. */
-    fun openSettingsEditor() {
+    /** Download one of the account's settings files and open the editor on it.
+     *
+     * An account can have more than one settings file. `ClientSettings.Sav` is shared by
+     * all platforms; a console keeps its own as well, such as `ClientSettingsXSX.Sav` on an
+     * Xbox. [fileName] picks the one to edit. Without it the shared file is used, or the
+     * only settings file the account has. The edit goes back to the same file it came from. */
+    fun openSettingsEditor(fileName: String? = null) {
         launchWithLoading {
             if (!authRepository.isAuthenticated) {
                 log("Please authenticate first.")
                 return@launchWithLoading
             }
-            val file = _state.value.cloudFiles.firstOrNull {
-                it.uniqueFilename.equals(SETTINGS_FILE_NAME, ignoreCase = true)
+            val settingsFiles = _state.value.cloudFiles
+                .filter { isSettingsFile(it.uniqueFilename) && cloudRepository.isFileAllowed(it.uniqueFilename) }
+            val file = when {
+                fileName != null -> settingsFiles.firstOrNull {
+                    it.uniqueFilename.equals(fileName, ignoreCase = true)
+                }
+                else -> settingsFiles.firstOrNull {
+                    it.uniqueFilename.equals(SETTINGS_FILE_NAME, ignoreCase = true)
+                } ?: settingsFiles.firstOrNull()
             }
             if (file == null) {
                 log("❌ No $SETTINGS_FILE_NAME in your cloud storage yet. Open Fortnite once, then refresh.")
@@ -302,10 +314,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val download = cloudRepository.downloadFile(file.uniqueFilename)
             val bytes = download.getOrNull()
             if (bytes == null) {
-                log("❌ Could not download your settings: ${download.exceptionOrNull()?.message}")
+                log("❌ Could not download ${file.uniqueFilename}: ${download.exceptionOrNull()?.message}")
                 return@launchWithLoading
             }
-            baseSettingsBytes = bytes
+            val size = cloudRepository.formatSize(bytes.size.toLong())
             val result = try {
                 withContext(Dispatchers.IO) { PythonBackend.openFortniteSettings(bytes) }
             } catch (e: Exception) {
@@ -313,11 +325,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchWithLoading
             }
             if (!result.ok) {
-                log("❌ ${result.error}")
+                log("❌ ${file.uniqueFilename} ($size): ${result.error}")
                 return@launchWithLoading
             }
+            baseSettingsBytes = bytes
             val count = result.tabs.sumOf { tab -> tab.groups.sumOf { it.settings.size } }
-            log("✅ Loaded your Fortnite settings: $count settings in ${result.tabs.size} tabs.")
+            log("✅ Loaded your Fortnite settings from ${file.uniqueFilename}: $count settings in ${result.tabs.size} tabs.")
             _state.value = _state.value.copy(
                 settingsLoaded = true,
                 settingsTabs = result.tabs,
@@ -426,7 +439,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchWithLoading {
             val base = baseSettingsBytes
             if (base != null) {
-                DownloadSaver.save(context, SETTINGS_BACKUP_NAME, base)
+                val backupName = _state.value.settingsFileName.ifBlank { SETTINGS_FILE_NAME } + ".bak"
+                DownloadSaver.save(context, backupName, base)
                     .onSuccess { log("Backup of your previous settings: $it") }
                     .onFailure { e -> log("⚠️ Could not write the backup: ${e.message}") }
             }
@@ -502,8 +516,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
-    private companion object {
+    companion object {
         const val SETTINGS_FILE_NAME = "ClientSettings.Sav"
-        const val SETTINGS_BACKUP_NAME = "ClientSettings.Sav.bak"
+
+        /** A settings file the editor can open: ClientSettings*.Sav, except the Switch one. */
+        fun isSettingsFile(name: String): Boolean =
+            name.startsWith("ClientSettings", ignoreCase = true) &&
+                name.endsWith(".Sav", ignoreCase = true) &&
+                !name.equals("ClientSettingsSwitch.Sav", ignoreCase = true)
     }
 }

@@ -68,19 +68,50 @@ fun FilesScreen(
     onDownload: (CloudFile) -> Unit,
     onDownloadAll: () -> Unit,
     onUpload: () -> Unit,
-    onEditSettings: () -> Unit,
+    onEditSettings: (String) -> Unit,
     onDelete: (CloudFile) -> Unit,
     onLogout: () -> Unit,
     formatSize: (Long) -> String,
     formatDate: (String?) -> String
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     val logListState = rememberLazyListState()
+    // The account's settings files: ClientSettings.Sav plus the one a console keeps.
+    val settingsFiles = state.cloudFiles.filter { MainViewModel.isSettingsFile(it.uniqueFilename) }
 
     LaunchedEffect(state.statusMessages.size) {
         if (state.statusMessages.isNotEmpty()) {
             logListState.animateScrollToItem(state.statusMessages.size - 1)
         }
+    }
+
+    if (showSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showSettingsDialog = false },
+            title = { Text("Edit which settings file?") },
+            text = {
+                Column {
+                    Text(
+                        "Your account keeps a settings file for each platform you play on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    settingsFiles.forEach { file ->
+                        TextButton(
+                            onClick = {
+                                showSettingsDialog = false
+                                onEditSettings(file.uniqueFilename)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(file.uniqueFilename) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSettingsDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showDeleteDialog && state.selectedFile != null) {
@@ -117,8 +148,16 @@ fun FilesScreen(
                     actionIconContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 actions = {
-                    if (state.cloudFiles.any { it.uniqueFilename.equals("ClientSettings.Sav", ignoreCase = true) }) {
-                        IconButton(onClick = onEditSettings) {
+                    if (settingsFiles.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                if (settingsFiles.size == 1) {
+                                    onEditSettings(settingsFiles.first().uniqueFilename)
+                                } else {
+                                    showSettingsDialog = true
+                                }
+                            }
+                        ) {
                             Icon(Icons.Default.Settings, contentDescription = "Edit settings")
                         }
                     }
