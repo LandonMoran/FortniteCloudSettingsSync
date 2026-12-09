@@ -1,0 +1,56 @@
+name: Apply patch and build
+
+# Temporary helper: a runner outside this chat fetches a patch, applies it with
+# `git am`, pushes the result, and builds the app to prove it compiles.
+on:
+  push:
+    branches: ["ci/patch"]
+  workflow_dispatch:
+
+jobs:
+  apply:
+    name: Apply patch, push branch, build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Apply the patch on top of main
+        run: |
+          set -euo pipefail
+          curl -sSLf "https://cfs-patch-tcd9k3-preview.freebuff.site/granular-settings.patch" -o apply.patch
+          git config user.name "Landon Moran"
+          git config user.email "LandonMoran@users.noreply.github.com"
+          git checkout -B feature/granular-settings origin/main
+          git am apply.patch
+
+      - name: Push the branch
+        run: git push --force-with-lease origin feature/granular-settings
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.6'
+
+      - name: Create local.properties
+        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+
+      - name: Build debug APK
+        run: gradle assembleDebug
