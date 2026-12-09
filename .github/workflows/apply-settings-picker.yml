@@ -1,9 +1,12 @@
 name: Apply the settings picker patch
 
 # One-off helper: applies ci/settings-picker.patch on this branch, pushes it, and
-# removes itself and the patch file in the same commit. Started by hand.
+# removes itself and the patch file in the same commit.
 on:
   workflow_dispatch:
+  push:
+    branches: ["feature/granular-settings"]
+    paths: ["ci/settings-picker.patch", ".github/workflows/apply-settings-picker.yml"]
 
 permissions:
   contents: write
@@ -22,6 +25,10 @@ jobs:
       - name: Apply the patch and push
         run: |
           set -euo pipefail
+          if git log --oneline -1 | grep -q "Let the settings editor open"; then
+            echo "Already applied."
+            exit 0
+          fi
           git config user.name "Landon Moran"
           git config user.email "LandonMoran@users.noreply.github.com"
           git apply --verbose ci/settings-picker.patch
