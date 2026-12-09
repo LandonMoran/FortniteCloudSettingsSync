@@ -62,13 +62,11 @@ jobs:
       - name: Record sizes
         run: |
           set -euo pipefail
-          git checkout -B sizes origin/ci/patch
           {
-            echo "commit $(git -C .. rev-parse --short HEAD 2>/dev/null || true)"
             echo "debug_bytes $(stat -c%s app/build/outputs/apk/debug/app-debug.apk)"
             echo "release_bytes $(stat -c%s app/build/outputs/apk/release/app-release.apk)"
-            unzip -l app/build/outputs/apk/debug/app-debug.apk | awk 'NR>3 && $1 ~ /^[0-9]+$/ && $4 ~ /^lib\// {printf "debug_lib_%s %d\n", $4, $1}'
           } > sizes.txt
+          git checkout -B sizes origin/ci/patch
           git add sizes.txt
           git commit -m "Record APK sizes [skip ci]"
           git push origin sizes:ci/patch
