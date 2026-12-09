@@ -31,7 +31,7 @@ jobs:
           git am apply.patch
 
       - name: Push the branch
-        run: git push --force-with-lease origin feature/granular-settings
+        run: git push --force origin feature/granular-settings
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -63,6 +63,5 @@ jobs:
           ls -l app/build/outputs/apk/debug/ app/build/outputs/apk/release/
           for f in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
             echo "--- $f"
-            unzip -l "$f" | awk 'NR>3 && $1 ~ /^[0-9]+$/ {s+=$1} END {printf "uncompressed bytes: %d\n", s}'
             ls -l "$f" | awk '{printf "apk bytes: %d\n", $5}'
           done
