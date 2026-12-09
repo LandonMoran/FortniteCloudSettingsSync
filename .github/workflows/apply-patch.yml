@@ -1,9 +1,8 @@
 name: Apply patch and build
 
 # Temporary helper: a runner outside this chat fetches a patch, applies it with
-# `git am`, pushes the result, and builds the app to prove it compiles and to
-# record the APK sizes. The patch must not touch workflow files: the runner's
-# token may not push those.
+# `git am`, pushes the result, builds the app, and publishes the release APK so it
+# can be installed from a direct link.
 on:
   push:
     branches: ["ci/patch"]
@@ -11,7 +10,7 @@ on:
 
 jobs:
   apply:
-    name: Apply patch, push branch, build
+    name: Apply patch, push branch, build, publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,9 +29,6 @@ jobs:
           git config user.email "LandonMoran@users.noreply.github.com"
           git checkout -B feature/granular-settings origin/main
           git am apply.patch
-
-      - name: Push the branch
-        run: git push --force origin feature/granular-settings
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -58,15 +54,15 @@ jobs:
         run: |
           gradle assembleDebug
           gradle assembleRelease
+          ls -l app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
 
-      - name: Record sizes
-        run: |
-          set -euo pipefail
-          {
-            echo "debug_bytes $(stat -c%s app/build/outputs/apk/debug/app-debug.apk)"
-            echo "release_bytes $(stat -c%s app/build/outputs/apk/release/app-release.apk)"
-          } > sizes.txt
-          git checkout -B sizes origin/ci/patch
-          git add sizes.txt
-          git commit -m "Record APK sizes [skip ci]"
-          git push origin sizes:ci/patch
+      - name: Publish the release APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest-settings
+          name: Settings editor build (release)
+          prerelease: true
+          body: |
+            Built from `feature/granular-settings` (${{ github.sha }}): granular
+            Fortnite settings editor, FA11y sign-in, and the smaller APK.
+          files: app/build/outputs/apk/release/app-release.apk
