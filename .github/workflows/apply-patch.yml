@@ -1,7 +1,8 @@
 name: Apply patch and build
 
 # Temporary helper: a runner outside this chat fetches a patch, applies it with
-# `git am`, pushes the result, and builds the app to prove it compiles.
+# `git am`, pushes the result, and builds the app to prove it compiles and to
+# report the APK sizes.
 on:
   push:
     branches: ["ci/patch"]
@@ -52,5 +53,16 @@ jobs:
       - name: Create local.properties
         run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
 
-      - name: Build debug APK
-        run: gradle assembleDebug
+      - name: Build APKs
+        run: |
+          gradle assembleDebug
+          gradle assembleRelease
+
+      - name: Report APK sizes
+        run: |
+          ls -l app/build/outputs/apk/debug/ app/build/outputs/apk/release/
+          for f in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
+            echo "--- $f"
+            unzip -l "$f" | awk 'NR>3 && $1 ~ /^[0-9]+$/ {s+=$1} END {printf "uncompressed bytes: %d\n", s}'
+            ls -l "$f" | awk '{printf "apk bytes: %d\n", $5}'
+          done
