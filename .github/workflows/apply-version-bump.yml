@@ -1,0 +1,28 @@
+name: Apply version bump patch
+
+on:
+  push:
+    branches: [ "feature/version-bump" ]
+    paths:
+      - "ci/version-bump.patch"
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/version-bump
+
+      - name: Apply the patch and push it
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --verbose ci/version-bump.patch
+          rm -f ci/version-bump.patch .github/workflows/apply-version-bump.yml
+          git add -A
+          git commit -m "Bump the version to 1.0.2 (4)"
+          git push origin HEAD:feature/version-bump
