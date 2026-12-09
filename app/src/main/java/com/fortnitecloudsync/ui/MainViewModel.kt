@@ -10,6 +10,8 @@ import com.fortnitecloudsync.data.AuthRepository
 import com.fortnitecloudsync.data.CloudStorageRepository
 import com.fortnitecloudsync.data.DownloadSaver
 import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.SettingsGroup
 import com.fortnitecloudsync.data.model.SettingsTab
 import com.fortnitecloudsync.data.python.PythonBackend
 import kotlinx.coroutines.Dispatchers
@@ -317,21 +319,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Change one setting in the draft. Nothing is uploaded until saveSettings(). */
     fun applySetting(settingId: String, value: String) {
         launchWithLoading {
-            val result = try {
+            val delta = try {
                 withContext(Dispatchers.IO) { PythonBackend.applyFortniteSetting(settingId, value) }
             } catch (e: Exception) {
                 log("❌ Could not change that setting: ${e.message ?: "unknown error"}")
                 return@launchWithLoading
             }
-            if (!result.ok) {
-                log("❌ ${result.error}")
+            if (!delta.ok) {
+                log("❌ ${delta.error}")
                 return@launchWithLoading
             }
+            // The backend sends back only the settings that changed, so replace those rows
+            // and leave the rest of the list (and the screen) alone.
+            val changedLabels = delta.changes.toSet()
+            val updates = LinkedHashMap<String, FortniteSetting>()
+            delta.tabs.forEach { tab ->
+                tab.groups.forEach { group ->
+                    group.settings.forEach { setting ->
+                        updates[setting.id] = setting.copy(changed = setting.label in changedLabels)
+                    }
+                }
+            }
+            val tabs = if (updates.isEmpty()) {
+                _state.value.settingsTabs
+            } else {
+                _state.value.settingsTabs.map { tab ->
+                    SettingsTab(
+                        name = tab.name,
+                        groups = tab.groups.map { group ->
+                            SettingsGroup(
+                                heading = group.heading,
+                                settings = group.settings.map { setting ->
+                                    updates[setting.id] ?: setting
+                                }
+                            )
+                        }
+                    )
+                }
+            }
             _state.value = _state.value.copy(
-                settingsTabs = result.tabs,
-                settingsChanges = result.changes,
-                settingsStatus = result.status
+                settingsTabs = tabs,
+                settingsChanges = delta.changes,
+                settingsStatus = delta.status
             )
+            if (delta.ms > 120.0) {
+                log("⚠️ Settings change took ${delta.ms} ms")
+            }
         }
     }
 

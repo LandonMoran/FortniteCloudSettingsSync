@@ -11,8 +11,9 @@ cloud-storage logic matches the desktop tool exactly.
 
 ## Features
 
-- **In-app Epic sign-in** — log in with Epic, Xbox, or 2FA in a built-in browser;
-  the authorization code is captured automatically (no copy/paste).
+- **In-app Epic sign-in** — log in with Epic, Xbox, or 2FA in a built-in browser.
+  This follows FA11y's sign-in: the code is read from Epic's own reply, with no
+  copy/paste, and Epic's "not signed in to Fortnite yet" case is explained.
 - **Browse your cloud saves** — list the files in your Epic cloud storage, with an
   option to hide restricted/platform files (Switch, UUID-named saves).
 - **Download** — grab a single file with its own download button, or **Download All**.
@@ -40,10 +41,11 @@ Notes:
 
 ## Usage
 
-1. Tap **Sign in with Epic Games**. Log in normally (Epic / Xbox / 2FA all work);
-   the app captures your authorization code and signs you in automatically. If the
-   in-app login ever gets stuck, a manual URL/JSON/code paste flow is available as a
-   fallback.
+1. Tap **Sign in with Epic Games**. The app opens Epic's own sign-in page (the same
+   flow FA11y uses), you log in normally (Epic / Xbox / 2FA all work), and the app
+   reads the authorization code from Epic's reply and signs you in. There is no code
+   to copy or paste. If Epic says the browser is not signed in to Fortnite yet, the
+   app says so and takes you back to the sign-in page.
 2. Your cloud files load automatically. Toggle **Hide restricted files** to show or
    hide Switch/UUID saves.
 3. **Download** a single file with its row's download icon, or tap **Download All**.
@@ -82,5 +84,6 @@ them.
 
 The settings editor is FA11y's: `app/src/main/python/fa11y_settings/` is a copy of
 FA11y's ClientSettings reader/writer, its catalog of the game's settings, and the
-settings types and defaults read from the game files. FA11y is licensed under the
-GNU AGPL-3.0, so this app must follow that licence too (see `LICENSE` in FA11y).
+settings types and defaults read from the game files. The sign-in page handling is
+FA11y's too (`fa11y_epic/` and `epic_signin_backend.py`). FA11y is licensed under
+the GNU AGPL-3.0, so this app must follow that licence too (see `LICENSE` in FA11y).

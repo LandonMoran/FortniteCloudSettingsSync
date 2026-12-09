@@ -8,7 +8,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,56 +21,79 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.fortnitecloudsync.data.python.PythonBackend
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.json.JSONTokener
 
+// Reads the finished page as text and as source. Epic's reply can arrive either way:
+// plain text, JSON inside <pre>, or JSON the browser has formatted.
+private const val JS_READ_PAGE = "(function(){" +
+    "var t=(document.body&&document.body.innerText)||'';" +
+    "var s=(document.documentElement&&document.documentElement.outerHTML)||'';" +
+    "return JSON.stringify({t:t,s:s});})();"
+
 /**
- * In-app Epic Games sign-in.
+ * In-app Epic Games sign-in, following FA11y's flow.
  *
- * Loads Epic's authorization-code redirect page in a WebView, lets the user log
- * in normally, and then reads the resulting authorizationCode JSON straight off
- * the page — no manual copy/paste. The captured text is handed to the existing
- * [onCodeCaptured] callback, which feeds it through the unchanged authentication
- * path (the Python backend still parses the code and exchanges it). This screen
- * only replaces the "how the user obtains the code" step; it touches nothing in
- * the script <-> API exchange.
+ * The browser starts on Epic's own sign-in page. Once the user is signed in, the app asks
+ * Epic's redirect page for the authorization code. Epic only fills that code in when the
+ * browser is signed in to Fortnite's own sign-in; when it is not, the app goes back to the
+ * sign-in page and says so.
+ *
+ * All of the page reading is done by the embedded Python backend
+ * (`epic_signin_backend.read_page`, which is FA11y's code), so this screen only loads URLs
+ * and passes page text along. The code is never written to the log.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebLoginScreen(
-    authUrl: String,
     onCodeCaptured: (String) -> Unit,
     onCancel: () -> Unit,
     onLog: (String) -> Unit = {}
 ) {
     var loading by remember { mutableStateOf(true) }
     var captured by remember { mutableStateOf(false) }
+    var banner by remember { mutableStateOf<String?>(null) }
+    var showRetry by remember { mutableStateOf(false) }
+    var loginUrl by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     BackHandler(onBack = onCancel)
 
     val webView = remember {
-        onLog("🌐 In-app sign-in opened; loading Epic login…")
         CookieManager.getInstance().setAcceptCookie(true)
         WebView(context).apply {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             // Present as a normal mobile Chrome browser (not an "; wv" WebView) so
-            // Epic serves its standard mobile login page and is less likely to flag
-            // the embedded client.
+            // Epic serves its standard mobile login page.
             settings.userAgentString =
                 "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -78,28 +104,47 @@ fun WebLoginScreen(
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     loading = false
-                    val path = url?.substringBefore('?') ?: ""
-                    onLog("Page loaded: ${path.take(60).ifEmpty { "?" }}")
-                    // Only capture on the ACTUAL code page. Match the path, not the
-                    // whole URL — the logout/login pages carry "id/api/redirect" in
-                    // their query string, and matching that would fire capture (and
-                    // close the screen) before the user ever sees the login form.
-                    // Android's WebView may render the code JSON through a viewer that
-                    // reformats it, so read the code value out directly in JS.
-                    if (!captured && path.endsWith("/id/api/redirect")) {
-                        val js = "(function(){" +
-                            "var t=(document.body&&document.body.innerText)||'';" +
-                            "var m=t.match(/authorizationCode[^a-zA-Z0-9]{0,12}([a-zA-Z0-9]{20,48})/);" +
-                            "return m?m[1]:'';})();"
-                        view.evaluateJavascript(js) { raw ->
-                            val code = runCatching { JSONTokener(raw).nextValue() as? String }
-                                .getOrNull()
-                            if (!captured && !code.isNullOrBlank()) {
-                                captured = true
-                                onLog("✅ Captured authorization code from Epic")
-                                onCodeCaptured(code)
-                            } else if (!captured) {
-                                onLog("⚠️ Reached the code page but couldn't read the code")
+                    // Only the page path goes to the log: a sign-in URL can carry a code.
+                    onLog("Page loaded: ${pagePath(url)}")
+                    if (captured) return
+                    view.evaluateJavascript(JS_READ_PAGE) { raw ->
+                        val value = runCatching { JSONTokener(raw).nextValue() as? String }
+                            .getOrNull() ?: return@evaluateJavascript
+                        val page = runCatching { JSONObject(value) }.getOrNull()
+                            ?: return@evaluateJavascript
+                        val text = page.optString("t", "")
+                        val source = page.optString("s", "")
+                        scope.launch {
+                            val step = try {
+                                withContext(Dispatchers.IO) {
+                                    PythonBackend.readSignInPage(url ?: "", text, source)
+                                }
+                            } catch (e: Exception) {
+                                onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
+                                return@launch
+                            }
+                            when (step.action) {
+                                "code" -> {
+                                    val code = step.code
+                                    if (!captured && !code.isNullOrBlank()) {
+                                        captured = true
+                                        onLog("✅ Captured the Epic sign-in code")
+                                        onCodeCaptured(code)
+                                    }
+                                }
+                                "load" -> {
+                                    if (step.message != null) banner = step.message
+                                    step.url?.let { next ->
+                                        onLog("Following Epic's redirect")
+                                        view.loadUrl(next)
+                                    }
+                                }
+                                "stop" -> {
+                                    banner = step.message
+                                    showRetry = true
+                                    onLog("⚠️ Epic did not sign this browser in to Fortnite")
+                                }
+                                else -> Unit
                             }
                         }
                     }
@@ -115,8 +160,21 @@ fun WebLoginScreen(
                     }
                 }
             }
-            loadUrl(authUrl)
         }
+    }
+
+    LaunchedEffect(Unit) {
+        onLog("🌐 In-app sign-in opened; loading Epic's sign-in page…")
+        val urls = try {
+            withContext(Dispatchers.IO) { PythonBackend.signInStart() }
+        } catch (e: Exception) {
+            onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
+            banner = "The embedded Python backend did not start. Try reinstalling the app."
+            showRetry = true
+            return@LaunchedEffect
+        }
+        loginUrl = urls.loginUrl
+        webView.loadUrl(urls.loginUrl)
     }
 
     DisposableEffect(Unit) {
@@ -135,14 +193,57 @@ fun WebLoginScreen(
             )
         }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { webView }
-            )
-            if (loading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            banner?.let { message ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = message }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        if (showRetry) {
+                            TextButton(onClick = {
+                                banner = null
+                                showRetry = false
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) { PythonBackend.resetSignIn() }
+                                    }
+                                    if (loginUrl.isNotBlank()) webView.loadUrl(loginUrl)
+                                }
+                            }) { Text("Try again") }
+                        }
+                    }
+                }
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { webView }
+                )
+                if (loading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
             }
         }
     }
+}
+
+/** Where a URL points, for the log: scheme and host and path, never the query. */
+private fun pagePath(url: String?): String {
+    if (url.isNullOrBlank()) return "?"
+    val withoutScheme = url.substringAfter("://", url)
+    return withoutScheme.substringBefore('?').substringBefore('#').take(72).ifEmpty { "?" }
 }

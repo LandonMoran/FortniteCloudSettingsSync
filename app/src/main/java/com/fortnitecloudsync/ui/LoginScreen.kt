@@ -1,7 +1,5 @@
 package com.fortnitecloudsync.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Login
@@ -24,37 +21,31 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
-import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/**
+ * The sign-in screen: one way in.
+ *
+ * The app opens Epic's own sign-in page inside the app and reads the authorization code
+ * from there, the same way FA11y signs in. There is no code to copy or paste.
+ */
 @Composable
 fun LoginScreen(
-    onLogin: () -> String,
-    onWebLogin: () -> Unit,
-    onAuthenticate: (String) -> Unit,
+    onSignIn: () -> Unit,
     isLoading: Boolean,
     statusMessages: List<String>
 ) {
-    val context = LocalContext.current
-    var authInput by remember { mutableStateOf("") }
     val logListState = rememberLazyListState()
 
     LaunchedEffect(statusMessages.size) {
@@ -95,7 +86,7 @@ fun LoginScreen(
             )
         }
 
-        // Auth card
+        // Sign-in card
         Card(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
@@ -105,86 +96,24 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Epic Games Authentication",
+                    text = "Epic Games sign-in",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Divider()
 
                 Text(
-                    text = "Sign in with your Epic Games account. The app opens Epic's " +
-                        "login and captures the code for you — no copy/paste.",
+                    text = "The app opens Epic's own sign-in page, the same way FA11y does. " +
+                        "Sign in there and the app gets your sign-in code by itself. " +
+                        "Epic, Xbox and two-step sign-in all work.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Button(
-                    onClick = onWebLogin,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Login, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Sign in with Epic Games")
-                }
-
-                Divider()
-
-                Text(
-                    text = "Trouble signing in? Use the manual method:",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "1. Open the login page in your browser",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "2. After logging in, copy the full URL or JSON shown",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "3. Paste it below and tap Authenticate",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                ElevatedButton(
-                    onClick = {
-                        val url = onLogin()
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        context.startActivity(intent)
-                    },
+                    onClick = onSignIn,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isLoading
-                ) {
-                    Icon(Icons.Default.Login, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Open login in browser")
-                }
-
-                OutlinedTextField(
-                    value = authInput,
-                    onValueChange = { authInput = it },
-                    label = { Text("Authorization code, URL, or JSON") },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoading,
-                    minLines = 2,
-                    maxLines = 5,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
-                )
-
-                Button(
-                    onClick = {
-                        onAuthenticate(authInput)
-                        // Clear the field after submitting. Epic authorization codes
-                        // are single-use, so keeping the consumed code here would let
-                        // the user resubmit a dead code and get "invalid" forever.
-                        authInput = ""
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoading && authInput.isNotBlank()
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
@@ -193,9 +122,11 @@ fun LoginScreen(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Authenticating...")
+                        Text("Signing in…")
                     } else {
-                        Text("Authenticate")
+                        Icon(Icons.Default.Login, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign in with Epic Games")
                     }
                 }
             }

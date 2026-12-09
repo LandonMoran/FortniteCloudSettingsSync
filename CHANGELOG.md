@@ -15,6 +15,19 @@ All notable changes to this project are documented here.
   settings catalog and the game's defaults), copied into the app's Python backend
   as `fa11y_settings/` and `data/`, so it runs on the phone through Chaquopy.
 
+### Changed
+- **Sign-in now follows FA11y's flow.** The app opens Epic's own sign-in page, asks
+  Epic's redirect page for the code once the browser is signed in, and reads the
+  answer from page text or page source (`fa11y_epic/epic_redirect.py`, copied from
+  FA11y unchanged). The manual URL/JSON/code paste screen is gone. When Epic says
+  the browser is not signed in to Fortnite yet, the app goes back to the sign-in
+  page and says so, instead of failing with no reason.
+- **The settings editor does much less work.** A change now sends back only the
+  setting that changed (about 0.5 KB instead of about 72 KB), so the app parses one
+  small message and redraws one row instead of the whole list. The Python side also
+  reports how long it took (`ms`), and the app logs a warning when a change takes
+  more than 120 ms.
+
 ## [1.0.1] - 2026-06-25
 
 ### Changed

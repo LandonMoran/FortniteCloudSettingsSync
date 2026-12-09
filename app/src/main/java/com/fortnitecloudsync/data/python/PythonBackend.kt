@@ -4,6 +4,7 @@ import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.fortnitecloudsync.data.model.CloudFile
 import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.FortniteSettingsDelta
 import com.fortnitecloudsync.data.model.FortniteSettingsState
 import com.fortnitecloudsync.data.model.SettingChoice
 import com.fortnitecloudsync.data.model.SettingsGroup
@@ -26,10 +27,25 @@ data class PythonListFilesResult(
     val filteredCount: Int
 )
 
+/** Where Epic's sign-in starts, and the page that answers with the authorization code. */
+data class EpicSignInUrls(
+    val loginUrl: String,
+    val redirectUrl: String
+)
+
+/** One finished sign-in page, and what the browser should do next. */
+data class EpicSignInStep(
+    val action: String,
+    val code: String?,
+    val url: String?,
+    val message: String?
+)
+
 object PythonBackend {
 
     private const val MODULE_NAME = "fortnite_cloud_sync_backend"
     private const val SETTINGS_MODULE_NAME = "fortnite_settings_backend"
+    private const val SIGNIN_MODULE_NAME = "epic_signin_backend"
 
     private val module: PyObject by lazy {
         Python.getInstance().getModule(MODULE_NAME)
@@ -37,6 +53,10 @@ object PythonBackend {
 
     private val settingsModule: PyObject by lazy {
         Python.getInstance().getModule(SETTINGS_MODULE_NAME)
+    }
+
+    private val signInModule: PyObject by lazy {
+        Python.getInstance().getModule(SIGNIN_MODULE_NAME)
     }
 
     private fun call(functionName: String, vararg args: Any?): PyObject =
@@ -53,6 +73,12 @@ object PythonBackend {
 
     private fun callSettingsString(functionName: String, vararg args: Any?): String =
         callSettings(functionName, *args).toString()
+
+    private fun callSignIn(functionName: String, vararg args: Any?): PyObject =
+        signInModule.callAttr(functionName, *args)
+
+    private fun callSignInString(functionName: String, vararg args: Any?): String =
+        callSignIn(functionName, *args).toString()
 
     fun clearSession() {
         call("clear_session")
@@ -114,9 +140,10 @@ object PythonBackend {
     fun openFortniteSettings(data: ByteArray): FortniteSettingsState =
         parseSettingsState(JSONObject(callSettingsString("open_settings", data)))
 
-    /** Set one setting: [settingId] is "<section>/<key>", [value] is the control's value. */
-    fun applyFortniteSetting(settingId: String, value: String): FortniteSettingsState =
-        parseSettingsState(JSONObject(callSettingsString("apply_setting", settingId, value)))
+    /** Set one setting: [settingId] is "<section>/<key>", [value] is the control's value.
+     * The answer holds only the settings whose value changed. */
+    fun applyFortniteSetting(settingId: String, value: String): FortniteSettingsDelta =
+        parseSettingsDelta(JSONObject(callSettingsString("apply_setting", settingId, value)))
 
     /** Throw the draft away and start again from the file as it was downloaded. */
     fun discardFortniteSettings(): FortniteSettingsState =
@@ -135,6 +162,32 @@ object PythonBackend {
         callSettings("close_settings")
     }
 
+    // Epic sign-in, the same flow FA11y uses ------------------------------------------------
+
+    /** Epic's sign-in page, and the page that answers with the authorization code. */
+    fun signInStart(): EpicSignInUrls {
+        val json = JSONObject(callSignInString("start_urls"))
+        return EpicSignInUrls(
+            loginUrl = json.text("login"),
+            redirectUrl = json.text("redirect")
+        )
+    }
+
+    /** One finished page: returns what the browser should do next. */
+    fun readSignInPage(url: String, text: String, source: String): EpicSignInStep {
+        val json = JSONObject(callSignInString("read_page", url, text, source))
+        return EpicSignInStep(
+            action = json.text("action"),
+            code = json.text("code").takeIf { it.isNotBlank() },
+            url = json.text("url").takeIf { it.isNotBlank() },
+            message = json.text("message").takeIf { it.isNotBlank() }
+        )
+    }
+
+    fun resetSignIn() {
+        callSignIn("reset")
+    }
+
     private fun JSONObject.text(key: String): String {
         val value = opt(key) ?: return ""
         return if (value == JSONObject.NULL) "" else value.toString()
@@ -151,34 +204,59 @@ object PythonBackend {
             )
         }
 
-        val changes = json.optJSONArray("changes")?.let { array ->
+        val changes = changesOf(json)
+        return FortniteSettingsState(
+            ok = true,
+            error = null,
+            tabs = tabsOf(json, changes.toSet()),
+            changes = changes,
+            status = json.text("status")
+        )
+    }
+
+    private fun parseSettingsDelta(json: JSONObject): FortniteSettingsDelta {
+        if (!json.optBoolean("ok")) {
+            return FortniteSettingsDelta(
+                ok = false,
+                error = json.text("error").ifBlank { "Could not change that setting." },
+                tabs = emptyList(),
+                changes = emptyList(),
+                status = "",
+                ms = 0.0
+            )
+        }
+
+        val changes = changesOf(json)
+        return FortniteSettingsDelta(
+            ok = true,
+            error = null,
+            tabs = tabsOf(json, changes.toSet()),
+            changes = changes,
+            status = json.text("status"),
+            ms = json.optDouble("ms", 0.0)
+        )
+    }
+
+    private fun changesOf(json: JSONObject): List<String> =
+        json.optJSONArray("changes")?.let { array ->
             (0 until array.length()).mapNotNull { index ->
                 array.optString(index).takeIf { it.isNotBlank() }
             }
         } ?: emptyList()
-        val changedLabels = changes.toSet()
 
+    private fun tabsOf(json: JSONObject, changedLabels: Set<String>): List<SettingsTab> {
         val tabs = ArrayList<SettingsTab>()
-        val tabsArray = json.optJSONArray("tabs")
-        if (tabsArray != null) {
-            for (i in 0 until tabsArray.length()) {
-                val tabObject = tabsArray.optJSONObject(i) ?: continue
-                tabs.add(
-                    SettingsTab(
-                        name = tabObject.text("name"),
-                        groups = parseGroups(tabObject.optJSONArray("groups"), changedLabels)
-                    )
+        val tabsArray = json.optJSONArray("tabs") ?: return tabs
+        for (i in 0 until tabsArray.length()) {
+            val tabObject = tabsArray.optJSONObject(i) ?: continue
+            tabs.add(
+                SettingsTab(
+                    name = tabObject.text("name"),
+                    groups = parseGroups(tabObject.optJSONArray("groups"), changedLabels)
                 )
-            }
+            )
         }
-
-        return FortniteSettingsState(
-            ok = true,
-            error = null,
-            tabs = tabs,
-            changes = changes,
-            status = json.text("status")
-        )
+        return tabs
     }
 
     private fun parseGroups(groupsArray: JSONArray?, changedLabels: Set<String>): List<SettingsGroup> {

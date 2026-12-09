@@ -54,3 +54,18 @@ data class FortniteSettingsState(
     val changes: List<String>,
     val status: String
 )
+
+/**
+ * The answer to changing one setting: only the settings whose value changed, so the
+ * screen can replace one row instead of the whole list.
+ *
+ * [ms] is the time the Python side took, in milliseconds, for spotting slow calls.
+ */
+data class FortniteSettingsDelta(
+    val ok: Boolean,
+    val error: String?,
+    val tabs: List<SettingsTab>,
+    val changes: List<String>,
+    val status: String,
+    val ms: Double
+)

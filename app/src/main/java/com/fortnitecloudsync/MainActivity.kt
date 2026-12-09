@@ -47,7 +47,6 @@ class MainActivity : ComponentActivity() {
 
                     if (showWebLogin && !state.isAuthenticated) {
                         WebLoginScreen(
-                            authUrl = viewModel.getAuthorizationUrl(),
                             onCodeCaptured = { captured ->
                                 showWebLogin = false
                                 viewModel.authenticate(captured)
@@ -57,12 +56,10 @@ class MainActivity : ComponentActivity() {
                         )
                     } else if (!state.isAuthenticated) {
                         LoginScreen(
-                            onLogin = { viewModel.getAuthorizationUrl() },
-                            onWebLogin = {
+                            onSignIn = {
                                 viewModel.appendLog("🌐 Opening in-app Epic sign-in…")
                                 showWebLogin = true
                             },
-                            onAuthenticate = { code -> viewModel.authenticate(code) },
                             isLoading = state.isLoading,
                             statusMessages = state.statusMessages
                         )
