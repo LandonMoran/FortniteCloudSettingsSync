@@ -3,6 +3,11 @@ package com.fortnitecloudsync.data.python
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.FortniteSettingsState
+import com.fortnitecloudsync.data.model.SettingChoice
+import com.fortnitecloudsync.data.model.SettingsGroup
+import com.fortnitecloudsync.data.model.SettingsTab
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,9 +29,14 @@ data class PythonListFilesResult(
 object PythonBackend {
 
     private const val MODULE_NAME = "fortnite_cloud_sync_backend"
+    private const val SETTINGS_MODULE_NAME = "fortnite_settings_backend"
 
     private val module: PyObject by lazy {
         Python.getInstance().getModule(MODULE_NAME)
+    }
+
+    private val settingsModule: PyObject by lazy {
+        Python.getInstance().getModule(SETTINGS_MODULE_NAME)
     }
 
     private fun call(functionName: String, vararg args: Any?): PyObject =
@@ -37,6 +47,12 @@ object PythonBackend {
 
     private fun callBoolean(functionName: String, vararg args: Any?): Boolean =
         call(functionName, *args).toBoolean()
+
+    private fun callSettings(functionName: String, vararg args: Any?): PyObject =
+        settingsModule.callAttr(functionName, *args)
+
+    private fun callSettingsString(functionName: String, vararg args: Any?): String =
+        callSettings(functionName, *args).toString()
 
     fun clearSession() {
         call("clear_session")
@@ -90,6 +106,133 @@ object PythonBackend {
 
     fun deleteFile(uniqueFilename: String): String =
         callString("delete_file", uniqueFilename)
+
+    // Fortnite's own settings (ClientSettings.Sav), edited by the embedded FA11y
+    // settings editor. All of these go through fortnite_settings_backend.py.
+
+    /** Start editing a settings file downloaded from cloud storage. */
+    fun openFortniteSettings(data: ByteArray): FortniteSettingsState =
+        parseSettingsState(JSONObject(callSettingsString("open_settings", data)))
+
+    /** Set one setting: [settingId] is "<section>/<key>", [value] is the control's value. */
+    fun applyFortniteSetting(settingId: String, value: String): FortniteSettingsState =
+        parseSettingsState(JSONObject(callSettingsString("apply_setting", settingId, value)))
+
+    /** Throw the draft away and start again from the file as it was downloaded. */
+    fun discardFortniteSettings(): FortniteSettingsState =
+        parseSettingsState(JSONObject(callSettingsString("discard_changes")))
+
+    fun fortniteSettingsState(): FortniteSettingsState =
+        parseSettingsState(JSONObject(callSettingsString("state_json")))
+
+    /** The edited file, ready to upload to Epic's cloud storage. */
+    fun buildFortniteSettingsFile(): ByteArray =
+        callSettings("build_file").toJava(ByteArray::class.java)
+
+    fun hasFortniteSettings(): Boolean = callSettings("has_settings").toBoolean()
+
+    fun closeFortniteSettings() {
+        callSettings("close_settings")
+    }
+
+    private fun JSONObject.text(key: String): String {
+        val value = opt(key) ?: return ""
+        return if (value == JSONObject.NULL) "" else value.toString()
+    }
+
+    private fun parseSettingsState(json: JSONObject): FortniteSettingsState {
+        if (!json.optBoolean("ok")) {
+            return FortniteSettingsState(
+                ok = false,
+                error = json.text("error").ifBlank { "Could not read your Fortnite settings." },
+                tabs = emptyList(),
+                changes = emptyList(),
+                status = ""
+            )
+        }
+
+        val changes = json.optJSONArray("changes")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                array.optString(index).takeIf { it.isNotBlank() }
+            }
+        } ?: emptyList()
+        val changedLabels = changes.toSet()
+
+        val tabs = ArrayList<SettingsTab>()
+        val tabsArray = json.optJSONArray("tabs")
+        if (tabsArray != null) {
+            for (i in 0 until tabsArray.length()) {
+                val tabObject = tabsArray.optJSONObject(i) ?: continue
+                tabs.add(
+                    SettingsTab(
+                        name = tabObject.text("name"),
+                        groups = parseGroups(tabObject.optJSONArray("groups"), changedLabels)
+                    )
+                )
+            }
+        }
+
+        return FortniteSettingsState(
+            ok = true,
+            error = null,
+            tabs = tabs,
+            changes = changes,
+            status = json.text("status")
+        )
+    }
+
+    private fun parseGroups(groupsArray: JSONArray?, changedLabels: Set<String>): List<SettingsGroup> {
+        if (groupsArray == null) return emptyList()
+        val groups = ArrayList<SettingsGroup>(groupsArray.length())
+        for (i in 0 until groupsArray.length()) {
+            val groupObject = groupsArray.optJSONObject(i) ?: continue
+            groups.add(
+                SettingsGroup(
+                    heading = groupObject.text("heading"),
+                    settings = parseSettings(groupObject.optJSONArray("settings"), changedLabels)
+                )
+            )
+        }
+        return groups
+    }
+
+    private fun parseSettings(settingsArray: JSONArray?, changedLabels: Set<String>): List<FortniteSetting> {
+        if (settingsArray == null) return emptyList()
+        val settings = ArrayList<FortniteSetting>(settingsArray.length())
+        for (i in 0 until settingsArray.length()) {
+            val settingObject = settingsArray.optJSONObject(i) ?: continue
+            settings.add(parseSetting(settingObject, changedLabels))
+        }
+        return settings
+    }
+
+    private fun parseSetting(json: JSONObject, changedLabels: Set<String>): FortniteSetting {
+        val choices = ArrayList<SettingChoice>()
+        json.optJSONArray("choices")?.let { array ->
+            for (i in 0 until array.length()) {
+                val choiceObject = array.optJSONObject(i) ?: continue
+                choices.add(SettingChoice(choiceObject.text("value"), choiceObject.text("label")))
+            }
+        }
+        val label = json.text("label")
+        return FortniteSetting(
+            id = json.text("id"),
+            section = json.text("section"),
+            key = json.text("key"),
+            label = label,
+            description = json.text("description"),
+            showDescription = json.optBoolean("show_description"),
+            kind = json.text("kind"),
+            value = json.text("value"),
+            choices = choices,
+            gameDefault = if (json.has("default") && !json.isNull("default")) json.text("default") else null,
+            min = json.optDouble("min", 0.0),
+            max = json.optDouble("max", 0.0),
+            step = json.optDouble("step", 1.0),
+            decimals = json.optInt("decimals", 0),
+            changed = label in changedLabels
+        )
+    }
 
     private fun parseCloudFiles(filesArray: JSONArray): List<CloudFile> {
         val files = ArrayList<CloudFile>(filesArray.length())

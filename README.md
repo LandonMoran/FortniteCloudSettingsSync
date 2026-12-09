@@ -20,6 +20,10 @@ cloud-storage logic matches the desktop tool exactly.
   share. Re-downloading replaces instead of duplicating.
 - **Upload** — upload one or more files; same-named cloud files are replaced.
 - **Delete** — remove a cloud file (with confirmation).
+- **Edit Fortnite's settings** — open your account's `ClientSettings.Sav` in an editor
+  that uses Fortnite's own tabs, sections and names (from FA11y), change single
+  settings, and **Save to Fortnite**. Fortnite must be closed while you save. The file
+  as it was before your save is kept at `Downloads/FortniteCloudSync/ClientSettings.Sav.bak`.
 - **Status log** with a copy button on every screen for easy troubleshooting.
 
 ## Install
@@ -75,3 +79,8 @@ fork adds the Android app. See [`CHANGELOG.md`](CHANGELOG.md) for release histor
 Fortnite `.sav` files are **encrypted by Epic**. The app downloads and uploads them
 intact, but their contents aren't human-readable — only Fortnite can read or apply
 them.
+
+The settings editor is FA11y's: `app/src/main/python/fa11y_settings/` is a copy of
+FA11y's ClientSettings reader/writer, its catalog of the game's settings, and the
+settings types and defaults read from the game files. FA11y is licensed under the
+GNU AGPL-3.0, so this app must follow that licence too (see `LICENSE` in FA11y).

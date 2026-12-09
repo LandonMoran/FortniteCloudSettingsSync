@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.FilePresent
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Card
@@ -67,6 +68,7 @@ fun FilesScreen(
     onDownload: (CloudFile) -> Unit,
     onDownloadAll: () -> Unit,
     onUpload: () -> Unit,
+    onEditSettings: () -> Unit,
     onDelete: (CloudFile) -> Unit,
     onLogout: () -> Unit,
     formatSize: (Long) -> String,
@@ -115,6 +117,11 @@ fun FilesScreen(
                     actionIconContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 actions = {
+                    if (state.cloudFiles.any { it.uniqueFilename.equals("ClientSettings.Sav", ignoreCase = true) }) {
+                        IconButton(onClick = onEditSettings) {
+                            Icon(Icons.Default.Settings, contentDescription = "Edit settings")
+                        }
+                    }
                     if (state.isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier

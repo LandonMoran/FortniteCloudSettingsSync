@@ -10,10 +10,14 @@ import com.fortnitecloudsync.data.AuthRepository
 import com.fortnitecloudsync.data.CloudStorageRepository
 import com.fortnitecloudsync.data.DownloadSaver
 import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloudsync.data.python.PythonBackend
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
@@ -26,7 +30,12 @@ data class AppState(
     val cloudFiles: List<CloudFile> = emptyList(),
     val statusMessages: List<String> = emptyList(),
     val filterRestricted: Boolean = true,
-    val selectedFile: CloudFile? = null
+    val selectedFile: CloudFile? = null,
+    val settingsLoaded: Boolean = false,
+    val settingsTabs: List<SettingsTab> = emptyList(),
+    val settingsChanges: List<String> = emptyList(),
+    val settingsStatus: String = "",
+    val settingsFileName: String = ""
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -38,6 +47,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private val timestampFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
+    // The settings file exactly as it was downloaded: the editor's draft starts from it,
+    // and it is saved as a backup before the first upload.
+    private var baseSettingsBytes: ByteArray? = null
 
     init {
         log("Ready. Please login with your Epic Games account.")
@@ -82,6 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun logout() {
         // Reset the UI first so the user always lands back on the login screen —
         // the transition must never depend on the backend call below.
+        closeSettingsEditor()
         _state.value = AppState()
         // Guard the backend session-clear. Every other call into the embedded
         // Python bridge is wrapped in error handling; logout was the lone
@@ -254,6 +268,140 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Fortnite's own settings, edited outside the game -----------------------------------------
+
+    /** Download ClientSettings.Sav and open the settings editor on it. */
+    fun openSettingsEditor() {
+        launchWithLoading {
+            if (!authRepository.isAuthenticated) {
+                log("Please authenticate first.")
+                return@launchWithLoading
+            }
+            val file = _state.value.cloudFiles.firstOrNull {
+                it.uniqueFilename.equals(SETTINGS_FILE_NAME, ignoreCase = true)
+            }
+            if (file == null) {
+                log("❌ No $SETTINGS_FILE_NAME in your cloud storage yet. Open Fortnite once, then refresh.")
+                return@launchWithLoading
+            }
+            log("🔄 Downloading ${file.uniqueFilename} to edit...")
+            val download = cloudRepository.downloadFile(file.uniqueFilename)
+            val bytes = download.getOrNull()
+            if (bytes == null) {
+                log("❌ Could not download your settings: ${download.exceptionOrNull()?.message}")
+                return@launchWithLoading
+            }
+            baseSettingsBytes = bytes
+            val result = try {
+                withContext(Dispatchers.IO) { PythonBackend.openFortniteSettings(bytes) }
+            } catch (e: Exception) {
+                log("❌ Settings backend error: ${e.message ?: "unknown error"}")
+                return@launchWithLoading
+            }
+            if (!result.ok) {
+                log("❌ ${result.error}")
+                return@launchWithLoading
+            }
+            val count = result.tabs.sumOf { tab -> tab.groups.sumOf { it.settings.size } }
+            log("✅ Loaded your Fortnite settings: $count settings in ${result.tabs.size} tabs.")
+            _state.value = _state.value.copy(
+                settingsLoaded = true,
+                settingsTabs = result.tabs,
+                settingsChanges = result.changes,
+                settingsStatus = result.status,
+                settingsFileName = file.uniqueFilename
+            )
+        }
+    }
+
+    /** Change one setting in the draft. Nothing is uploaded until saveSettings(). */
+    fun applySetting(settingId: String, value: String) {
+        launchWithLoading {
+            val result = try {
+                withContext(Dispatchers.IO) { PythonBackend.applyFortniteSetting(settingId, value) }
+            } catch (e: Exception) {
+                log("❌ Could not change that setting: ${e.message ?: "unknown error"}")
+                return@launchWithLoading
+            }
+            if (!result.ok) {
+                log("❌ ${result.error}")
+                return@launchWithLoading
+            }
+            _state.value = _state.value.copy(
+                settingsTabs = result.tabs,
+                settingsChanges = result.changes,
+                settingsStatus = result.status
+            )
+        }
+    }
+
+    fun discardSettings() {
+        launchWithLoading {
+            val result = try {
+                withContext(Dispatchers.IO) { PythonBackend.discardFortniteSettings() }
+            } catch (e: Exception) {
+                log("❌ Could not discard your changes: ${e.message ?: "unknown error"}")
+                return@launchWithLoading
+            }
+            if (!result.ok) {
+                log("❌ ${result.error}")
+                return@launchWithLoading
+            }
+            _state.value = _state.value.copy(
+                settingsTabs = result.tabs,
+                settingsChanges = result.changes,
+                settingsStatus = result.status
+            )
+            log("↩️ Discarded your changes.")
+        }
+    }
+
+    fun closeSettingsEditor() {
+        if (_state.value.settingsLoaded) {
+            runCatching { PythonBackend.closeFortniteSettings() }
+                .onFailure { e -> log("⚠️ Could not close the settings editor: ${e.message}") }
+        }
+        baseSettingsBytes = null
+        _state.value = _state.value.copy(
+            settingsLoaded = false,
+            settingsTabs = emptyList(),
+            settingsChanges = emptyList(),
+            settingsStatus = "",
+            settingsFileName = ""
+        )
+    }
+
+    /** Write the edited file to Epic's cloud storage, after keeping a backup of the old one. */
+    fun saveSettings(context: Context) {
+        if (_state.value.settingsChanges.isEmpty()) {
+            log("No changes to save.")
+            return
+        }
+        log("⬆️ Saving your Fortnite settings. Fortnite must be closed, or it uploads its own settings over yours.")
+        launchWithLoading {
+            val base = baseSettingsBytes
+            if (base != null) {
+                DownloadSaver.save(context, SETTINGS_BACKUP_NAME, base)
+                    .onSuccess { log("Backup of your previous settings: $it") }
+                    .onFailure { e -> log("⚠️ Could not write the backup: ${e.message}") }
+            }
+            val bytes = try {
+                withContext(Dispatchers.IO) { PythonBackend.buildFortniteSettingsFile() }
+            } catch (e: Exception) {
+                log("❌ Could not build the settings file: ${e.message ?: "unknown error"}")
+                return@launchWithLoading
+            }
+            val upload = cloudRepository.uploadFile(_state.value.settingsFileName.ifBlank { SETTINGS_FILE_NAME }, bytes)
+            if (upload.isFailure) {
+                log("❌ Save failed: ${upload.exceptionOrNull()?.message}")
+                return@launchWithLoading
+            }
+            log("✅ Saved to your Epic account. Fortnite uses these settings the next time it starts.")
+            closeSettingsEditor()
+            refreshFilesInternal()
+        }
+    }
+
     fun formatFileSize(bytes: Long): String = cloudRepository.formatSize(bytes)
 
     fun formatDate(dateStr: String?): String {
@@ -307,5 +455,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val segment = uri.lastPathSegment
         if (!segment.isNullOrBlank()) return segment
         return null
+    }
+
+    private companion object {
+        const val SETTINGS_FILE_NAME = "ClientSettings.Sav"
+        const val SETTINGS_BACKUP_NAME = "ClientSettings.Sav.bak"
     }
 }

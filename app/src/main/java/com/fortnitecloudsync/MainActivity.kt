@@ -3,6 +3,7 @@ package com.fortnitecloudsync
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fortnitecloudsync.ui.FilesScreen
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
+import com.fortnitecloudsync.ui.SettingsScreen
 import com.fortnitecloudsync.ui.WebLoginScreen
 import com.fortnitecloudsync.ui.theme.FortniteCloudTheme
 
@@ -64,6 +66,15 @@ class MainActivity : ComponentActivity() {
                             isLoading = state.isLoading,
                             statusMessages = state.statusMessages
                         )
+                    } else if (state.settingsLoaded) {
+                        BackHandler { viewModel.closeSettingsEditor() }
+                        SettingsScreen(
+                            state = state,
+                            onBack = { viewModel.closeSettingsEditor() },
+                            onApply = { settingId, value -> viewModel.applySetting(settingId, value) },
+                            onDiscard = { viewModel.discardSettings() },
+                            onSave = { viewModel.saveSettings(this@MainActivity) }
+                        )
                     } else {
                         FilesScreen(
                             state = state,
@@ -73,6 +84,7 @@ class MainActivity : ComponentActivity() {
                             onDownload = { file -> viewModel.downloadFile(this@MainActivity, file) },
                             onDownloadAll = { viewModel.downloadAllFiles(this@MainActivity) },
                             onUpload = { uploadLauncher.launch(arrayOf("*/*")) },
+                            onEditSettings = { viewModel.openSettingsEditor() },
                             onDelete = { file -> viewModel.deleteFile(file) },
                             onLogout = { viewModel.logout() },
                             formatSize = { viewModel.formatFileSize(it) },

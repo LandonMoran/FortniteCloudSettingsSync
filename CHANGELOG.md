@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+- **Fortnite settings editor.** Open your account's `ClientSettings.Sav` from the
+  file list and change single settings instead of only replacing the whole file.
+  The settings use Fortnite's own tabs, sections and names, with the game's default
+  shown for each one; a search box finds a setting by name or description. Changes
+  stay in a draft until **Save to Fortnite** uploads them, and the file from before
+  the save is kept at `Downloads/FortniteCloudSync/ClientSettings.Sav.bak`.
+- The editor is FA11y's settings code (its ClientSettings reader/writer, the
+  settings catalog and the game's defaults), copied into the app's Python backend
+  as `fa11y_settings/` and `data/`, so it runs on the phone through Chaquopy.
+
 ## [1.0.1] - 2026-06-25
 
 ### Changed
