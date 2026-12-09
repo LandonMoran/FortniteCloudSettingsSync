@@ -1,0 +1,28 @@
+name: Apply token limit patch
+
+on:
+  push:
+    branches: [ "feature/token-limit" ]
+    paths:
+      - "ci/token-limit.patch"
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/token-limit
+
+      - name: Apply the patch and push it
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --unidiff-zero --verbose ci/token-limit.patch
+          rm -f ci/token-limit.patch .github/workflows/apply-token-limit.yml
+          git add -A
+          git commit -m "Give the sign-in token request a real time limit"
+          git push origin HEAD:feature/token-limit
