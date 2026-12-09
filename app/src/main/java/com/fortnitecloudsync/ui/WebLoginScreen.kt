@@ -108,12 +108,25 @@ fun WebLoginScreen(
                     // Only the page path goes to the log: a sign-in URL can carry a code.
                     onLog("Page loaded: ${pagePath(url)}")
                     if (captured) return
-                    val read: () -> Unit = {
+                    // Epic's redirect page is the one that hands over the code.
+                    val codePage = (url ?: "").contains("/id/api/redirect")
+                    // Epic fills that answer in after the page load, and a slow answer
+                    // arrives late, so the page is read again a few times before giving up.
+                    val maxReads = if (codePage) 4 else 1
+                    var reads = 0
+                    fun read() {
+                        reads += 1
                         view.evaluateJavascript(JS_READ_PAGE) { raw ->
                             val value = runCatching { JSONTokener(raw).nextValue() as? String }
-                                .getOrNull() ?: return@evaluateJavascript
-                            val page = runCatching { JSONObject(value) }.getOrNull()
-                                ?: return@evaluateJavascript
+                                .getOrNull()
+                            val page = value?.let { runCatching { JSONObject(it) }.getOrNull() }
+                            if (page == null) {
+                                onLog("⚠️ The page could not be read (read $reads of $maxReads)")
+                                if (reads < maxReads) {
+                                    view.postDelayed({ if (!captured) read() }, 1500)
+                                }
+                                return@evaluateJavascript
+                            }
                             val text = page.optString("t", "")
                             val source = page.optString("s", "")
                             scope.launch {
@@ -140,7 +153,10 @@ fun WebLoginScreen(
                                         }
                                     }
                                     "load" -> {
-                                        if (step.message != null) banner = step.message
+                                        if (step.message != null) {
+                                            banner = step.message
+                                            onLog("⚠️ The code page had no code yet")
+                                        }
                                         step.url?.let { next ->
                                             onLog("Following Epic's redirect")
                                             view.loadUrl(next)
@@ -152,9 +168,13 @@ fun WebLoginScreen(
                                         onLog("⚠️ Epic did not sign this browser in to Fortnite")
                                     }
                                     else -> {
-                                        // Epic's page is still working: say so, so the screen
-                                        // does not look frozen while a code is filled in.
-                                        if (banner == null) {
+                                        // Still working on the code page: read it again, then
+                                        // say what is happening so the screen is not frozen.
+                                        if (codePage && reads < maxReads) {
+                                            onLog("The code page had no code yet " +
+                                                "(read $reads of $maxReads)")
+                                            view.postDelayed({ if (!captured) read() }, 1500)
+                                        } else if (banner == null) {
                                             banner = "Finish signing in on the page. " +
                                                 "The app carries on by itself."
                                         }
@@ -165,7 +185,7 @@ fun WebLoginScreen(
                     }
                     // Epic's redirect page fills its answer in after the page load, so
                     // give it a moment before reading, or a fresh code is missed.
-                    if ((url ?: "").contains("/id/api/redirect")) {
+                    if (codePage) {
                         view.postDelayed({ if (!captured) read() }, 1200)
                     } else {
                         read()

@@ -107,22 +107,48 @@ def _reply_object(text: str) -> Optional[dict]:
     return None
 
 
+def _value_after_key(text: str, key: str) -> Optional[str]:
+    """The string after ``"key":`` in a page, whatever the page does with braces."""
+    pattern = re.compile(r'"%s"\s*:\s*"((?:[^"\\]|\\.)*)"' % key)
+    for candidate in _candidates(text):
+        match = pattern.search(candidate)
+        if match is None:
+            continue
+        try:
+            return json.loads('"%s"' % match.group(1))
+        except ValueError:
+            return match.group(1)
+    return None
+
+
+def _reply_from_value(value: dict) -> RedirectReply:
+    code = value.get("authorizationCode")
+    code = code.strip() if isinstance(code, str) else ""
+    destination = value.get("redirectUrl")
+    destination = destination.strip() if isinstance(destination, str) else ""
+    if not code and destination:
+        code = (urllib.parse.parse_qs(urllib.parse.urlparse(destination).query).get("code") or [""])[0]
+    return RedirectReply(code or None, destination or None)
+
+
 def parse_redirect_response(*texts: str) -> Optional[RedirectReply]:
     """Epic's reply from page text or source, or None when none of the texts holds one.
 
     ``code`` is None while the browser is not signed in. ``destination`` is the redirect Epic named.
+
+    The web view can show that reply through a JSON viewer that drops the braces, so the two fields are
+    also read on their own before giving up.
     """
     for text in texts:
         if not text:
             continue
         value = _reply_object(text)
-        if value is None:
-            continue
-        code = value.get("authorizationCode")
-        code = code.strip() if isinstance(code, str) else ""
-        destination = value.get("redirectUrl")
-        destination = destination.strip() if isinstance(destination, str) else ""
-        if not code and destination:
-            code = (urllib.parse.parse_qs(urllib.parse.urlparse(destination).query).get("code") or [""])[0]
-        return RedirectReply(code or None, destination or None)
+        if value is not None:
+            return _reply_from_value(value)
+    codes = [_value_after_key(text, "authorizationCode") for text in texts]
+    destinations = [_value_after_key(text, "redirectUrl") for text in texts]
+    code = next((name for name in codes if name), None)
+    destination = next((url for url in destinations if url), None)
+    if code or destination:
+        return _reply_from_value({"authorizationCode": code, "redirectUrl": destination})
     return None
