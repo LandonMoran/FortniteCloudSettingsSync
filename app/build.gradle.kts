@@ -15,6 +15,8 @@ android {
         versionCode = 3
         versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The app has one language and no translated resources.
+        resourceConfigurations += listOf("en")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -93,6 +95,14 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        // Native libraries are stored uncompressed in the APK by default. The
+        // embedded Python runtime is 12 MB of them, and compressing them makes
+        // the download about 8 MB smaller. Android then extracts them once, at
+        // install time, which is the old default and works on every version we
+        // support.
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 }

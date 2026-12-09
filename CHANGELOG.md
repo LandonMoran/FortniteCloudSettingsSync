@@ -16,6 +16,11 @@ All notable changes to this project are documented here.
   as `fa11y_settings/` and `data/`, so it runs on the phone through Chaquopy.
 
 ### Changed
+- **The download is about 15 MB smaller.** Android stored the embedded Python
+  libraries uncompressed, which cost about 8 MB of the APK for nothing; they are
+  compressed now and Android unpacks them once, at install time. The build that
+  the install link offers is also the code-shrunk release build (about 14 MB)
+  instead of the debug build (about 29 MB).
 - **Sign-in now follows FA11y's flow.** The app opens Epic's own sign-in page, asks
   Epic's redirect page for the code once the browser is signed in, and reads the
   answer from page text or page source (`fa11y_epic/epic_redirect.py`, copied from
