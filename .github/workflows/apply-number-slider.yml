@@ -1,0 +1,38 @@
+name: Apply the number slider patch
+
+# One-off helper: applies ci/number-slider.patch on this branch, pushes it, and
+# removes itself and the patch file in the same commit.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/granular-settings"]
+    paths: ["ci/number-slider.patch", ".github/workflows/apply-number-slider.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    name: Apply the patch and push the branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: feature/granular-settings
+          fetch-depth: 0
+
+      - name: Apply the patch and push
+        run: |
+          set -euo pipefail
+          if git log --oneline -1 | grep -q "Add sliders for the numbers"; then
+            echo "Already applied."
+            exit 0
+          fi
+          git config user.name "Landon Moran"
+          git config user.email "LandonMoran@users.noreply.github.com"
+          git apply --verbose ci/number-slider.patch
+          git rm -q ci/number-slider.patch .github/workflows/apply-number-slider.yml
+          git add -A
+          git commit -m "Add sliders for the numbers that have a game range"
+          git push origin HEAD:feature/granular-settings
