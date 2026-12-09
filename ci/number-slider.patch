@@ -1,0 +1,127 @@
+diff --git a/app/src/main/java/com/fortnitecloudsync/ui/SettingsScreen.kt b/app/src/main/java/com/fortnitecloudsync/ui/SettingsScreen.kt
+index 3133d71..d983664 100644
+--- a/app/src/main/java/com/fortnitecloudsync/ui/SettingsScreen.kt
++++ b/app/src/main/java/com/fortnitecloudsync/ui/SettingsScreen.kt
+@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.RadioButton
+ import androidx.compose.material3.Scaffold
++import androidx.compose.material3.Slider
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+@@ -51,6 +52,9 @@ import androidx.compose.ui.text.input.KeyboardType
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import com.fortnitecloudsync.data.model.FortniteSetting
++import java.util.Locale
++import kotlin.math.exp
++import kotlin.math.ln
+ 
+ /**
+  * Fortnite's own settings menu, read from the account's ClientSettings.Sav.
+@@ -408,6 +412,44 @@ private fun NumberSettingDialog(
+     onDismiss: () -> Unit
+ ) {
+     var text by remember(setting.id, setting.value) { mutableStateOf(setting.value) }
++    // The game's own range for this number, as FA11y keeps it: mouse sensitivity runs from
++    // 0.01 to 1000 percent in steps of 0.1, a volume from 0 to 100 in steps of 1. Numbers
++    // with no real range (most of them) keep the plain box.
++    val span = setting.max - setting.min
++    val hasSlider = setting.min.isFinite() && setting.max.isFinite() &&
++        span > 0 && span <= 1_000_000 && setting.step > 0
++    // A range that wide is unreadable on a straight line, so it gets a curve: each equal
++    // move of the slider changes the value by the same factor, and the low values keep room.
++    val curved = hasSlider && setting.min > 0 && setting.max / setting.min >= 100
++    fun format(value: Double): String =
++        String.format(Locale.US, "%.${setting.decimals.coerceIn(0, 6)}f", value)
++    fun snap(value: Double): Double {
++        val stepped = setting.min + Math.round((value - setting.min) / setting.step) * setting.step
++        return stepped.coerceIn(setting.min, setting.max)
++    }
++    fun position(value: Double): Float {
++        val held = value.coerceIn(setting.min, setting.max)
++        return if (curved) {
++            (ln(held / setting.min) / ln(setting.max / setting.min)).toFloat()
++        } else {
++            ((held - setting.min) / span).toFloat()
++        }
++    }
++    fun valueAt(at: Float): Double {
++        val share = at.coerceIn(0f, 1f).toDouble()
++        return if (curved) {
++            setting.min * exp(share * ln(setting.max / setting.min))
++        } else {
++            setting.min + share * span
++        }
++    }
++    var current by remember(setting.id, setting.value) {
++        mutableStateOf(
++            text.trim().toDoubleOrNull()
++                ?: setting.gameDefault?.trim()?.toDoubleOrNull()
++                ?: setting.min
++        )
++    }
+     AlertDialog(
+         onDismissRequest = onDismiss,
+         title = { Text(setting.label) },
+@@ -421,12 +463,56 @@ private fun NumberSettingDialog(
+                     )
+                     Spacer(Modifier.height(8.dp))
+                 }
++                if (hasSlider) {
++                    // Straight ranges step evenly; a curved one moves freely and then lands
++                    // on the game's own steps.
++                    val stops = if (!curved) (span / setting.step).toInt() - 1 else 0
++                    Slider(
++                        value = position(current),
++                        onValueChange = { at ->
++                            current = snap(valueAt(at))
++                            text = format(current)
++                        },
++                        valueRange = 0f..1f,
++                        steps = stops.coerceIn(0, 1000),
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .semantics {
++                                contentDescription =
++                                    "${setting.label} slider, from ${format(setting.min)} to " +
++                                        "${format(setting.max)}, now ${format(current)}"
++                            }
++                    )
++                    Row(
++                        modifier = Modifier.fillMaxWidth(),
++                        horizontalArrangement = Arrangement.SpaceBetween
++                    ) {
++                        Text(
++                            text = format(setting.min),
++                            style = MaterialTheme.typography.labelSmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                        Text(
++                            text = format(setting.max),
++                            style = MaterialTheme.typography.labelSmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                    }
++                    Spacer(Modifier.height(8.dp))
++                }
+                 OutlinedTextField(
+                     value = text,
+-                    onValueChange = { text = it },
+-                    label = { Text("Value") },
++                    onValueChange = { typed ->
++                        text = typed
++                        if (hasSlider) {
++                            typed.trim().toDoubleOrNull()?.let { current = it.coerceIn(setting.min, setting.max) }
++                        }
++                    },
++                    label = { Text(if (hasSlider) "Value (${format(setting.min)} to ${format(setting.max)})" else "Value") },
+                     singleLine = true,
+-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
++                    keyboardOptions = KeyboardOptions(
++                        keyboardType = if (setting.decimals > 0) KeyboardType.Decimal else KeyboardType.Number
++                    ),
+                     modifier = Modifier
+                         .fillMaxWidth()
+                         .semantics { contentDescription = "${setting.label} value" }
