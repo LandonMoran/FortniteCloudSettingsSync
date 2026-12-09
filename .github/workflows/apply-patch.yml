@@ -1,8 +1,8 @@
 name: Apply patch and build
 
 # Temporary helper: a runner outside this chat fetches a patch, applies it with
-# `git am`, pushes the result, builds the app, and publishes the release APK so it
-# can be installed from a direct link.
+# `git am`, builds the app, and publishes the release APK so it can be installed
+# from a direct link.
 on:
   push:
     branches: ["ci/patch"]
@@ -10,7 +10,7 @@ on:
 
 jobs:
   apply:
-    name: Apply patch, push branch, build, publish
+    name: Apply patch, build, publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -63,6 +63,6 @@ jobs:
           name: Settings editor build (release)
           prerelease: true
           body: |
-            Built from `feature/granular-settings` (${{ github.sha }}): granular
+            Built from the settings-editor branch (${{ github.sha }}): granular
             Fortnite settings editor, FA11y sign-in, and the smaller APK.
           files: app/build/outputs/apk/release/app-release.apk
