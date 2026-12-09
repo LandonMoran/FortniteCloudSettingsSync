@@ -1,0 +1,15 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index c893b73..eaa53a4 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@ android {
+         applicationId = "com.fortnitecloudsync"
+         minSdk = 26
+         targetSdk = 34
+-        versionCode = 3
+-        versionName = "1.0.1"
++        versionCode = 4
++        versionName = "1.0.2"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         // The app has one language and no translated resources.
+         resourceConfigurations += listOf("en")
