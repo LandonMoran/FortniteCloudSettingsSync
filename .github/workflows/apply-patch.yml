@@ -2,7 +2,7 @@ name: Apply patch and build
 
 # Temporary helper: a runner outside this chat fetches a patch, applies it with
 # `git am`, pushes the result, and builds the app to prove it compiles and to
-# report the APK sizes. The patch must not touch workflow files: the runner's
+# record the APK sizes. The patch must not touch workflow files: the runner's
 # token may not push those.
 on:
   push:
@@ -59,10 +59,16 @@ jobs:
           gradle assembleDebug
           gradle assembleRelease
 
-      - name: Report APK sizes
+      - name: Record sizes
         run: |
-          ls -l app/build/outputs/apk/debug/ app/build/outputs/apk/release/
-          for f in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
-            echo "--- $f"
-            ls -l "$f" | awk '{printf "apk bytes: %d\n", $5}'
-          done
+          set -euo pipefail
+          git checkout -B sizes origin/ci/patch
+          {
+            echo "commit $(git -C .. rev-parse --short HEAD 2>/dev/null || true)"
+            echo "debug_bytes $(stat -c%s app/build/outputs/apk/debug/app-debug.apk)"
+            echo "release_bytes $(stat -c%s app/build/outputs/apk/release/app-release.apk)"
+            unzip -l app/build/outputs/apk/debug/app-debug.apk | awk 'NR>3 && $1 ~ /^[0-9]+$/ && $4 ~ /^lib\// {printf "debug_lib_%s %d\n", $4, $1}'
+          } > sizes.txt
+          git add sizes.txt
+          git commit -m "Record APK sizes [skip ci]"
+          git push origin sizes:ci/patch
