@@ -74,7 +74,10 @@ private const val JS_READ_PAGE = "(function(){" +
 fun WebLoginScreen(
     onCodeCaptured: (String) -> Unit,
     onCancel: () -> Unit,
-    onLog: (String) -> Unit = {}
+    onLog: (String) -> Unit = {},
+    /** Why the code exchange failed, when it did. */
+    signInError: String? = null,
+    onRetry: () -> Unit = {}
 ) {
     var loading by remember { mutableStateOf(true) }
     var captured by remember { mutableStateOf(false) }
@@ -205,6 +208,17 @@ fun WebLoginScreen(
         }
     }
 
+    // The code is traded for a token outside this screen: when that fails, say why here
+    // instead of leaving "Signing you in…" on the screen.
+    LaunchedEffect(signInError) {
+        if (signInError != null) {
+            captured = true
+            finishing = false
+            showRetry = true
+            banner = signInError
+        }
+    }
+
     LaunchedEffect(Unit) {
         onLog("🌐 In-app sign-in opened; loading Epic's sign-in page…")
         val urls = try {
@@ -261,6 +275,7 @@ fun WebLoginScreen(
                                 showRetry = false
                                 finishing = false
                                 captured = false
+                                onRetry()
                                 scope.launch {
                                     runCatching {
                                         withContext(Dispatchers.IO) { PythonBackend.resetSignIn() }

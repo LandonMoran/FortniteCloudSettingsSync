@@ -30,8 +30,11 @@ class AuthRepository {
         PythonBackend.extractCodeFromInput(input)
     }
 
-    suspend fun exchangeCode(code: String): Result<String> = withContext(Dispatchers.IO) {
-        try {
+    // The token request is one blocking call into Python: it returns when Epic answers,
+    // and not at all when the connection stalls. Callers run it on their own thread and
+    // give it a time limit, because a coroutine timeout cannot stop a blocked call.
+    fun exchangeCodeNow(code: String): Result<String> {
+        return try {
             val result = PythonBackend.exchangeCodeLogin(code)
 
             if (result.success && result.accessToken != null && result.accountId != null) {
@@ -43,7 +46,8 @@ class AuthRepository {
                 Result.failure(Exception(result.message.ifBlank { "Authentication failed" }))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Authentication failed: ${e.message ?: "Unknown error"}"))
+            val reason = e.message?.takeIf { it.isNotBlank() } ?: "the token request failed"
+            Result.failure(Exception(reason))
         }
     }
 

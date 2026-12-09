@@ -52,7 +52,9 @@ class MainActivity : ComponentActivity() {
                         WebLoginScreen(
                             onCodeCaptured = { captured -> viewModel.authenticate(captured) },
                             onCancel = { showWebLogin = false },
-                            onLog = { msg -> viewModel.appendLog(msg) }
+                            onLog = { msg -> viewModel.appendLog(msg) },
+                            signInError = state.signInError,
+                            onRetry = { viewModel.clearSignInError() }
                         )
                     } else if (!state.isAuthenticated) {
                         LoginScreen(

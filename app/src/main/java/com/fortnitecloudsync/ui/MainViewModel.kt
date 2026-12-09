@@ -15,22 +15,29 @@ import com.fortnitecloudsync.data.model.SettingsGroup
 import com.fortnitecloudsync.data.model.SettingsTab
 import com.fortnitecloudsync.data.python.PythonBackend
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+// The token request is one blocking call into Python, so the app runs it on its own
+// thread and waits at most this long. Epic normally answers in under a second.
+private const val EXCHANGE_LIMIT_MS = 30_000L
 
 data class AppState(
     val isAuthenticated: Boolean = false,
     val isLoading: Boolean = false,
+    /** Why the last sign-in attempt failed, for the sign-in screen to show. */
+    val signInError: String? = null,
     val cloudFiles: List<CloudFile> = emptyList(),
     val statusMessages: List<String> = emptyList(),
     val filterRestricted: Boolean = true,
@@ -65,6 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun getAuthorizationUrl(): String = authRepository.getAuthorizationUrl()
 
     fun authenticate(input: String) {
+        _state.value = _state.value.copy(signInError = null)
         launchWithLoading {
             val code = try {
                 authRepository.extractCode(input)
@@ -79,20 +87,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchWithLoading
             }
 
-            log("🔑 Authorization code extracted: ${code.take(6)}...${code.takeLast(4)}")
+            log("🔑 Authorization code extracted: ${code.take(6)}...${code.takeLast(4)} " +
+                "(${code.length} characters)")
             log("🔄 Authenticating with Epic Games...")
 
-            // The code exchange is a network call inside the embedded Python. Give it a
-            // hard limit so a dead connection can never leave the screen spinning.
-            val result = try {
-                withTimeout(45_000) { authRepository.exchangeCode(code) }
-            } catch (e: TimeoutCancellationException) {
-                log("❌ Epic did not answer within 45 seconds.")
+            // The exchange is one blocking Python call, and a coroutine timeout cannot
+            // stop a blocked call. Give it its own thread and a hard limit, so the screen
+            // always gets an answer instead of waiting on a request that never returns.
+            val startedAt = System.currentTimeMillis()
+            val answer = withContext(Dispatchers.IO) { exchangeOnOwnThread(code) }
+            val seconds = "%.1f".format((System.currentTimeMillis() - startedAt) / 1000.0)
+
+            if (answer == null) {
+                log("❌ Epic did not answer in ${EXCHANGE_LIMIT_MS / 1000} seconds.")
+                log("Epic's sign-in server is slow or your connection is blocked.")
                 log("Check your connection, then sign in again to get a fresh code.")
+                _state.value = _state.value.copy(
+                    signInError = "Epic did not answer. Check your connection, then try again."
+                )
                 return@launchWithLoading
             }
 
-            result
+            log("Epic answered in $seconds s")
+
+            answer
                 .onSuccess { message ->
                     log(message)
                     _state.value = _state.value.copy(isAuthenticated = true)
@@ -102,7 +120,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     log("❌ Authentication failed: ${e.message}")
                     log("⚠️ Epic codes are single-use and expire in about 5 minutes.")
                     log("Sign in again to get a fresh code, and try again right away.")
+                    _state.value = _state.value.copy(
+                        signInError = "Epic did not accept the code: ${e.message}"
+                    )
                 }
+        }
+    }
+
+    /** Runs the blocking token request on its own thread, and waits at most [EXCHANGE_LIMIT_MS].
+     * Returns null when Epic has not answered in time; the worker finishes on its own. */
+    private fun exchangeOnOwnThread(code: String): Result<String>? {
+        val answer = AtomicReference<Result<String>?>(null)
+        val done = CountDownLatch(1)
+        val worker = Thread({
+            try {
+                answer.set(authRepository.exchangeCodeNow(code))
+            } finally {
+                done.countDown()
+            }
+        }, "epic-token")
+        worker.isDaemon = true
+        worker.start()
+        return if (done.await(EXCHANGE_LIMIT_MS, TimeUnit.MILLISECONDS)) answer.get() else null
+    }
+
+    /** The sign-in screen shows [AppState.signInError]; clear it when it starts over. */
+    fun clearSignInError() {
+        if (_state.value.signInError != null) {
+            _state.value = _state.value.copy(signInError = null)
         }
     }
 

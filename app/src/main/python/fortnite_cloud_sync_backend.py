@@ -44,8 +44,9 @@ RAW_CODE_PATTERN = re.compile(r"^[a-zA-Z0-9]{20,40}$")
 FALLBACK_RAW_CODE_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{20,512}$")
 
 # Request timeout: (connect, read) seconds. Short enough that a dead connection
-# shows an error in the app instead of leaving the screen waiting.
-_REQUEST_TIMEOUT = (15, 30)
+# shows an error in the app instead of leaving the screen waiting. The app gives the
+# token request a hard 30 second limit, so it must answer inside that.
+_REQUEST_TIMEOUT = (8, 15)
 
 
 def _auth_header() -> str:

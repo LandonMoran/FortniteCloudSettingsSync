@@ -35,6 +35,12 @@ All notable changes to this project are documented here.
   more than 120 ms.
 
 ### Fixed
+- **Sign-in no longer waits forever on Epic's answer.** The token request is one
+  blocking call, so the old 45 second coroutine timeout could not stop it: the app
+  waited with no message. The request now runs on its own thread with a hard 30 second
+  limit, the app logs when it starts, how long Epic took, and why it failed, and the
+  sign-in screen shows that reason with a **Try again** button. The request timeouts
+  are 8 s to connect and 15 s to read, so Epic's answer fits inside the limit.
 - **Sign-in no longer stops after the code is read.** The sign-in page closed the moment
   the code was found, and the code was then traded for a token with no time limit and
   no message, so a slow or refused exchange looked like a freeze. The page now stays
