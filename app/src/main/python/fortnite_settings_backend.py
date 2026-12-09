@@ -168,10 +168,13 @@ def has_settings() -> bool:
     return _session is not None
 
 
-def close_settings() -> None:
+def close_settings() -> bool:
+    """Throw the draft away. Returns True, never None: a None comes back through
+    the Java bridge as a null value and fails the caller's null check."""
     global _session
     with _lock:
         _session = None
+    return True
 
 
 def state_json() -> str:
