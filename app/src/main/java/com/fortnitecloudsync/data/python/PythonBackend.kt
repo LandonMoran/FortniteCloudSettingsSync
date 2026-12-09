@@ -107,6 +107,12 @@ object PythonBackend {
 
     fun verifyToken(): Boolean = callBoolean("verify_token")
 
+    /** Where the token request writes its steps. The app reads that file while it waits,
+     * because a call into a request that is still running could block too. */
+    fun setSignInTracePath(path: String) {
+        call("set_token_trace_path", path)
+    }
+
     fun listFiles(filterRestricted: Boolean = true): PythonListFilesResult {
         val json = JSONObject(callString("list_files_json", filterRestricted))
         val filesArray = json.optJSONArray("files")

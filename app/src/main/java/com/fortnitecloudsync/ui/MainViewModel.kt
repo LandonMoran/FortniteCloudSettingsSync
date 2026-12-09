@@ -33,6 +33,9 @@ import java.util.concurrent.atomic.AtomicReference
 // thread and waits at most this long. Epic normally answers in under a second.
 private const val EXCHANGE_LIMIT_MS = 30_000L
 
+/** How the token request ended: its result, and the steps it reported before it ended. */
+private data class ExchangeAnswer(val result: Result<String>?, val steps: List<String>)
+
 data class AppState(
     val isAuthenticated: Boolean = false,
     val isLoading: Boolean = false,
@@ -62,6 +65,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // The settings file exactly as it was downloaded: the editor's draft starts from it,
     // and it is saved as a backup before the first upload.
     private var baseSettingsBytes: ByteArray? = null
+
+    // The token request writes its steps here, in the app's cache folder.
+    private val traceFile: File by lazy { File(getApplication<Application>().cacheDir, "epic-token-trace.log") }
 
     init {
         log("Ready. Please login with your Epic Games account.")
@@ -95,22 +101,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // stop a blocked call. Give it its own thread and a hard limit, so the screen
             // always gets an answer instead of waiting on a request that never returns.
             val startedAt = System.currentTimeMillis()
-            val answer = withContext(Dispatchers.IO) { exchangeOnOwnThread(code) }
+            val exchange = withContext(Dispatchers.IO) { exchangeOnOwnThread(code) }
             val seconds = "%.1f".format((System.currentTimeMillis() - startedAt) / 1000.0)
 
-            if (answer == null) {
+            // The request writes each step to a file, so a request that stops says where.
+            exchange.steps.forEach { step -> log("Epic step: $step") }
+
+            val result = exchange.result
+            if (result == null) {
+                val stoppedAt = exchange.steps.lastOrNull()
                 log("❌ Epic did not answer in ${EXCHANGE_LIMIT_MS / 1000} seconds.")
-                log("Epic's sign-in server is slow or your connection is blocked.")
+                if (stoppedAt != null) log("The request stopped at: $stoppedAt")
                 log("Check your connection, then sign in again to get a fresh code.")
                 _state.value = _state.value.copy(
-                    signInError = "Epic did not answer. Check your connection, then try again."
+                    signInError = if (stoppedAt == null) {
+                        "Epic did not answer. Check your connection, then try again."
+                    } else {
+                        "Epic did not answer. It stopped at: $stoppedAt"
+                    }
                 )
                 return@launchWithLoading
             }
 
             log("Epic answered in $seconds s")
 
-            answer
+            result
                 .onSuccess { message ->
                     log(message)
                     _state.value = _state.value.copy(isAuthenticated = true)
@@ -128,10 +143,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Runs the blocking token request on its own thread, and waits at most [EXCHANGE_LIMIT_MS].
-     * Returns null when Epic has not answered in time; the worker finishes on its own. */
-    private fun exchangeOnOwnThread(code: String): Result<String>? {
+     * The request writes its steps to a file, which this reads while the request runs; a
+     * second call into Python would block too. A null result means it did not answer in time. */
+    private fun exchangeOnOwnThread(code: String): ExchangeAnswer {
         val answer = AtomicReference<Result<String>?>(null)
         val done = CountDownLatch(1)
+        runCatching { PythonBackend.setSignInTracePath(traceFile.absolutePath) }
         val worker = Thread({
             try {
                 answer.set(authRepository.exchangeCodeNow(code))
@@ -141,7 +158,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }, "epic-token")
         worker.isDaemon = true
         worker.start()
-        return if (done.await(EXCHANGE_LIMIT_MS, TimeUnit.MILLISECONDS)) answer.get() else null
+
+        val steps = ArrayList<String>()
+        val deadline = System.currentTimeMillis() + EXCHANGE_LIMIT_MS
+        while (true) {
+            val finished = done.await(1000, TimeUnit.MILLISECONDS)
+            for (step in readTraceSteps()) {
+                if (step !in steps) steps.add(step)
+            }
+            if (finished) return ExchangeAnswer(answer.get(), steps)
+            if (System.currentTimeMillis() >= deadline) return ExchangeAnswer(null, steps)
+        }
+    }
+
+    /** The steps the token request has written so far. No file yet means no steps yet. */
+    private fun readTraceSteps(): List<String> {
+        val lines = runCatching { traceFile.readLines() }.getOrNull() ?: return emptyList()
+        return lines.mapNotNull { line -> line.trim().takeIf { it.isNotEmpty() } }
     }
 
     /** The sign-in screen shows [AppState.signInError]; clear it when it starts over. */

@@ -35,6 +35,11 @@ All notable changes to this project are documented here.
   more than 120 ms.
 
 ### Fixed
+- **The sign-in screen now says which step of the token request stopped.** The request
+  writes each step to a file (the address lookup, the connection, sending the code,
+  Epic's status), and the app logs them and shows the last one in the bar when Epic does
+  not answer. A slow address lookup is caught separately, because the request timeout
+  does not cover it.
 - **Sign-in no longer waits forever on Epic's answer.** The token request is one
   blocking call, so the old 45 second coroutine timeout could not stop it: the app
   waited with no message. The request now runs on its own thread with a hard 30 second

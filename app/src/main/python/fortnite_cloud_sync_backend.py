@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import socket
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -56,6 +57,34 @@ def _auth_header() -> str:
 
 def _json_result(**kwargs) -> str:
     return json.dumps(kwargs)
+
+
+# Where the token request writes its steps. The app reads that file while the request is
+# still inside Python, so a request that never returns still shows where it stopped.
+_TRACE_PATH: Optional[str] = None
+
+
+def set_token_trace_path(path: str) -> None:
+    """Tell the token request where to write its steps, starting empty."""
+    global _TRACE_PATH
+    _TRACE_PATH = path or None
+    if _TRACE_PATH:
+        try:
+            with open(_TRACE_PATH, "w", encoding="utf-8") as handle:
+                handle.write("")
+        except OSError:
+            _TRACE_PATH = None
+
+
+def _trace(step: str) -> None:
+    if not _TRACE_PATH:
+        return
+    try:
+        with open(_TRACE_PATH, "a", encoding="utf-8") as handle:
+            handle.write(step + "\n")
+            handle.flush()
+    except OSError:
+        pass
 
 
 def extract_code_from_url(url_or_code: str) -> str:
@@ -161,6 +190,7 @@ class EpicGamesAuth:
 
     def exchange_code_login(self, exchange_code: str) -> Tuple[bool, str]:
         url = f"{ACCOUNT_BASE_URL}/account/api/oauth/token"
+        host = urlparse(url).hostname or ""
         headers = {
             "Authorization": f"basic {self.get_auth_header()}",
             "Content-Type": "application/x-www-form-urlencoded",
@@ -172,29 +202,50 @@ class EpicGamesAuth:
             "token_type": "eg1",
         }
 
+        # Each step goes to the app before it starts, so a request that hangs still says
+        # which step hung. The lookup is done here because a slow name lookup is not covered
+        # by the request timeout.
+        _trace(f"built the request for {host}")
+        try:
+            infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+            addresses = sorted({info[4][0] for info in infos})
+            _trace(f"lookup gave {len(addresses)} address(es): {', '.join(addresses)}")
+        except OSError as exc:
+            _trace(f"lookup failed: {exc}")
+        try:
+            probe = socket.create_connection((host, 443), timeout=_REQUEST_TIMEOUT[0])
+            probe.close()
+            _trace("connected to the sign-in server")
+        except OSError as exc:
+            _trace(f"connection failed: {exc}")
+
+        _trace("sent the code to Epic")
         try:
             response = requests.post(url, headers=headers, data=data, timeout=_REQUEST_TIMEOUT)
-            if response.status_code == 200:
-                result = response.json()
-                self.access_token = result.get("access_token")
-                self.account_id = result.get("account_id")
-                self.refresh_token = result.get("refresh_token")
-
-                if self.access_token and self.account_id:
-                    return True, f"Authentication successful! Account ID: {self.account_id}"
-                return False, "Authentication failed: Missing token or account ID"
-
-            try:
-                error_data = response.json()
-                error_msg = error_data.get("errorMessage", "Unknown error")
-                error_code = error_data.get("errorCode", "")
-                if error_code:
-                    error_msg = f"{error_msg} [{error_code}]"
-            except Exception:
-                error_msg = response.text
-            return False, f"Authentication failed: {response.status_code}\nError: {error_msg}"
         except requests.RequestException as exc:
+            _trace(f"the request failed: {exc}")
             return False, f"Network error during authentication: {exc}"
+
+        _trace(f"Epic answered with status {response.status_code}")
+        if response.status_code == 200:
+            result = response.json()
+            self.access_token = result.get("access_token")
+            self.account_id = result.get("account_id")
+            self.refresh_token = result.get("refresh_token")
+
+            if self.access_token and self.account_id:
+                return True, f"Authentication successful! Account ID: {self.account_id}"
+            return False, "Authentication failed: Missing token or account ID"
+
+        try:
+            error_data = response.json()
+            error_msg = error_data.get("errorMessage", "Unknown error")
+            error_code = error_data.get("errorCode", "")
+            if error_code:
+                error_msg = f"{error_msg} [{error_code}]"
+        except Exception:
+            error_msg = response.text
+        return False, f"Authentication failed: {response.status_code}\nError: {error_msg}"
 
     def verify_token(self) -> bool:
         if not self.access_token:
