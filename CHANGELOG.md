@@ -35,6 +35,14 @@ All notable changes to this project are documented here.
   more than 120 ms.
 
 ### Fixed
+- **The token request now tries IPv4 first.** One phone's name lookup gave 9 IPv6 and
+  7 IPv4 addresses, and the request stopped right after the lookup, even though the same
+  phone loaded Epic's pages in the sign-in browser. `requests` connects to the addresses
+  one at a time, so a dead IPv6 path holds it until the timeout and the IPv4 addresses are
+  never tried; a browser tests both at once. The token request and the token check now
+  put the IPv4 answers first, keep the IPv6 answers behind them, and check the first two
+  IPv4 addresses with a 3 second limit, which the bar shows. The step log also counts the
+  IPv4 and IPv6 answers instead of printing all of them.
 - **The sign-in screen now says which step of the token request stopped.** The request
   writes each step to a file (the address lookup, the connection, sending the code,
   Epic's status), and the app logs them and shows the last one in the bar when Epic does

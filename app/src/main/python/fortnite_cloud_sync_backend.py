@@ -47,7 +47,23 @@ FALLBACK_RAW_CODE_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{20,512}$")
 # Request timeout: (connect, read) seconds. Short enough that a dead connection
 # shows an error in the app instead of leaving the screen waiting. The app gives the
 # token request a hard 30 second limit, so it must answer inside that.
-_REQUEST_TIMEOUT = (8, 15)
+_REQUEST_TIMEOUT = (5, 10)
+
+_LOOKUP = socket.getaddrinfo
+
+
+def _ipv4_first(host, port, family=0, type=0, proto=0, flags=0):
+    """Name lookup with the IPv4 answers first.
+
+    Android often lists IPv6 addresses first. requests connects to the addresses one by
+    one, so a dead IPv6 path holds the request until its timeout and the IPv4 addresses
+    are never tried. Browsers test both at once, so the sign-in page works on a network
+    where this request does not. The IPv6 answers stay in the list to keep IPv6-only
+    networks working.
+    """
+    infos = _LOOKUP(host, port, family, type, proto, flags)
+    ipv4 = [info for info in infos if info[0] == socket.AF_INET]
+    return ipv4 + [info for info in infos if info[0] != socket.AF_INET]
 
 
 def _auth_header() -> str:
@@ -206,25 +222,35 @@ class EpicGamesAuth:
         # which step hung. The lookup is done here because a slow name lookup is not covered
         # by the request timeout.
         _trace(f"built the request for {host}")
+        ipv4: List[str] = []
         try:
             infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
-            addresses = sorted({info[4][0] for info in infos})
-            _trace(f"lookup gave {len(addresses)} address(es): {', '.join(addresses)}")
+            ipv4 = sorted({info[4][0] for info in infos if info[0] == socket.AF_INET})
+            ipv6 = sorted({info[4][0] for info in infos if info[0] != socket.AF_INET})
+            _trace(f"lookup gave {len(ipv4)} IPv4 and {len(ipv6)} IPv6 address(es)")
         except OSError as exc:
             _trace(f"lookup failed: {exc}")
-        try:
-            probe = socket.create_connection((host, 443), timeout=_REQUEST_TIMEOUT[0])
-            probe.close()
-            _trace("connected to the sign-in server")
-        except OSError as exc:
-            _trace(f"connection failed: {exc}")
+
+        # Check the first IPv4 addresses with a short limit, so a dead path shows up at once
+        # instead of holding the whole request.
+        for address in ipv4[:2]:
+            try:
+                probe = socket.create_connection((address, 443), timeout=3)
+                probe.close()
+                _trace(f"connected to the sign-in server at {address}")
+                break
+            except OSError as exc:
+                _trace(f"no answer from {address}: {exc}")
 
         _trace("sent the code to Epic")
+        socket.getaddrinfo = _ipv4_first
         try:
             response = requests.post(url, headers=headers, data=data, timeout=_REQUEST_TIMEOUT)
         except requests.RequestException as exc:
             _trace(f"the request failed: {exc}")
             return False, f"Network error during authentication: {exc}"
+        finally:
+            socket.getaddrinfo = _LOOKUP
 
         _trace(f"Epic answered with status {response.status_code}")
         if response.status_code == 200:
@@ -254,11 +280,14 @@ class EpicGamesAuth:
         url = f"{ACCOUNT_BASE_URL}/account/api/oauth/verify"
         headers = {"Authorization": f"bearer {self.access_token}"}
 
+        socket.getaddrinfo = _ipv4_first
         try:
             response = requests.get(url, headers=headers, timeout=_REQUEST_TIMEOUT)
             return response.status_code == 200
         except requests.RequestException:
             return False
+        finally:
+            socket.getaddrinfo = _LOOKUP
 
 
 class FortniteCloudStorage:
