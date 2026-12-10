@@ -21,7 +21,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cp ci/token-ipv4.patch /tmp/token-ipv4.patch
           git fetch origin main
-          git switch -C mainorigin origin/main
+          git switch -C work origin/main
           git apply --unidiff-zero /tmp/token-ipv4.patch
           git add -A
           git commit -m "Try IPv4 first in the token request"
