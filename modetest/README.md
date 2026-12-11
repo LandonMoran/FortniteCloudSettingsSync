@@ -6,6 +6,16 @@ once, and prints every step.
 It does not fight the client, does not loop, and sends nothing unless you pass
 `--live`.
 
+## Known limit, proved live on 2026-12-11
+
+The write lands and holds while the party is quiet, but his Xbox client does not
+show it. On the next party-level change the client rewrites its own member record
+from local memory, with an older timestamp, and the lobby keeps its own mode.
+Both local `MatchmakingData1_j`/`MatchmakingData2_j` slots and the party keys
+`Default:SelectedIsland_j` and `Default:PartyMatchmakingInfo_j` made no
+difference. So this tool sets the stored value; it cannot move his screen. The
+exact reads and timings are in `test/MODE_CHANNEL_RESULTS.md`.
+
 ## Why this shape
 
 The research note on member selection says:
