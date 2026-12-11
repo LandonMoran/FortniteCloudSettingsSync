@@ -39,7 +39,9 @@ class Reader:
         self.session = load_session(self.path)
         self.hosts = hosts or hosts_from_env()
         self.clock = clock
-        self.auth = auth_client or auth.Auth(clock=clock)
+        # The token endpoint follows the same host map, so a test server can answer it.
+        self.auth = auth_client or auth.Auth(
+            clock=clock, token_url=f"{self.hosts['account']}/account/api/oauth/token")
         self._names: dict[str, str] = {}
 
     # -- the session ----------------------------------------------------

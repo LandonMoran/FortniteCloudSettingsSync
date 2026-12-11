@@ -91,7 +91,10 @@ def party(data: dict) -> str:
     if not others:
         return sentence(f"Your party is {privacy} and nobody else has joined yet")
     ready = [member for member in others if member.get("ready") is True]
-    if len(ready) == len(others):
+    waiting = [member for member in others if member.get("ready") is False]
+    if not ready and not waiting:
+        tail = "the ready state is not shown yet"
+    elif len(ready) == len(others):
         names = [member["name"] for member in others][:3]
         tail = f"{join_names(names)} {'is' if len(names) == 1 else 'are'} ready"
     elif ready:
