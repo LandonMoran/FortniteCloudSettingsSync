@@ -1,0 +1,402 @@
+[
+  {
+    "id": "v2-mms-socket",
+    "title": "Matchmaker socket (MMS): the endpoint the signed ticket opens",
+    "service": "Fortnite Matchmaking Service",
+    "method": "WSS",
+    "url": "wss://fortnite-matchmaking-public-service-live-:region.ol.epicgames.com:443",
+    "auth": {
+      "required": true,
+      "type": "epic-signed-ticket",
+      "scope": "none; the ticket reply from /matchmakingservice/ticket/player is signed and checksummed"
+    },
+    "requestBody": "binary websocket frames; the server sends {\"name\":\"Play\",...} when a match is found and {\"name\":\"Error\"} otherwise",
+    "queryParams": [],
+    "purpose": "The matchmaker connection. It is the half of the matchmaking flow that the ticket route leads to, and it is not in the v1 catalogue. Regions: nae, naw, nac, eu, oce, br, asia, me.",
+    "source": {
+      "url": "https://github.com/Liqutch/fn-matchmaker/blob/main/matchmaker.py",
+      "locator": "matchmaker.py:136 sets header 'Epic-Signed mms-player {payload} {signature} {checksum}'; :138 builds this wss URL. Checksum helper: Beat-YT/beatbot-v2 files/js/utilities.js generateMMSHash"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "needs_client",
+    "priority": 1,
+    "confidence": "HIGH",
+    "categories": ["matchmaking"],
+    "notes": "Two independent bots do this from one normal account. The header needs SHA-1 over UTF-16LE of payload[10:20] + \"Don'tMessWithMMS\" + signature[2:10], upper-case hex chars 4..20. fn-matchmaker computes that locally; another bot buys it from a hosted service. So the ticket is not the wall; the checksum step is. The ticket query that feeds it is: partyPlayerIds=<csv>&bucketId={buildId}:{playlistRevision}:{region}:{playlistLower}&player.option.linkCode=<playlist>&player.option.partyId=<partyId>&player.platform=Windows&player.input=KBM&player.option.fillTeam=&player.option.preserveSquad=false&player.option.crossplayOptOut=false&player.option.splitScreen=false&player.option.uiLanguage=en&player.subregions=DE,GB,FR, with User-Agent Fortnite/<build> Windows/10. This is the only route family that picks the playlist at match time."
+  },
+  {
+    "id": "v2-xmpp-socket",
+    "title": "XMPP over WebSocket: party presence and party events",
+    "service": "Epic XMPP Service",
+    "method": "WSS",
+    "url": "wss://xmpp-service-prod.ol.epicgames.com",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "social:party / presence (carried as SASL PLAIN with the account bearer)"
+    },
+    "requestBody": "XMPP frames over the `xmpp` subprotocol: SASL PLAIN, resource bind, presence",
+    "queryParams": [],
+    "purpose": "Keeps a party alive and receives party updates. Presence carries party.joininfodata.*, IslandCode_s, FortPartySize_i and FortGameplayStats_j. The v1 catalogue has no XMPP entry at all.",
+    "source": {
+      "url": "https://github.com/Christian1100/Fortnite-Matchmaking-Bot/blob/main/xmpp_client.py",
+      "locator": "xmpp_client.py:11 XMPP_WS_URL, :45 connect with subprotocols=[\"xmpp\"], :13 domain prod.ol.epicgames.com. Also Epic's own config: https://api.epicgames.dev/sdk/v1/default Messaging.XMPP.ServerAddr"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 1,
+    "confidence": "HIGH",
+    "categories": ["social", "party"],
+    "notes": "Epic drops a party whose connection stops answering (offline_ttl). This is the likely reason a party-meta write from a script is replaced: without a live connection the client is treated as gone. A tool that wants a write to survive should hold this socket."
+  },
+  {
+    "id": "v2-eos-sessions-base",
+    "title": "EOS Sessions service (undocumented HTTP surface)",
+    "service": "EOS Sessions",
+    "method": "GET",
+    "url": "https://api.epicgames.dev/matchmaking",
+    "auth": {
+      "required": true,
+      "type": "eos-access-token",
+      "scope": "EOS Sessions; not a Fortnite account token"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Base URL of the EOS Sessions service, read from Epic's own SDK config. Epic states the Sessions and Matchmaking web APIs are internal and unsupported, so no route shapes are published.",
+    "source": {
+      "url": "https://api.epicgames.dev/sdk/v1/default",
+      "locator": "services.SessionsService.BaseUrl; Epic policy: https://eoshelp.epicgames.com/s/article/Can-you-use-the-Sessions-Matchmaking-Web-APIs"
+    },
+    "usableFromNormalAccount": "no",
+    "status": "untested",
+    "priority": 3,
+    "confidence": "MEDIUM",
+    "categories": ["matchmaking"],
+    "notes": "Epic's knowledge base (15 Aug 2024, updated 18 Nov 2026) says these APIs are internal-only and will not be documented. A customer did get a session list from https://api.epicgames.dev/matchmaking/v1/ in 2023, so the host answers. Not a path for a Fortnite account token."
+  },
+  {
+    "id": "v2-eos-matchmaking-base",
+    "title": "EOS Matchmaking service: ticket and session verbs",
+    "service": "EOS Matchmaking",
+    "method": "POST",
+    "url": "https://api.epicgames.dev/epic/matchmaking",
+    "auth": {
+      "required": true,
+      "type": "eos-access-token",
+      "scope": "EOS Matchmaking; not a Fortnite account token"
+    },
+    "requestBody": "undocumented; verb names come from Epic's rate-limit table",
+    "queryParams": [],
+    "purpose": "Base URL of the EOS matchmaker. Epic's SDK config names the verbs: SessionRegister, SessionDeregister, SessionAcknowledgeAssignment, TicketJoin, TicketClose, SessionHeartbeat, TicketHeartbeat, SessionBackfillRegister, SessionBackfillUpdate, PlayerTicketPopQueue, PlayerTicketPauseQueue, PlayerTicketResumeQueue.",
+    "source": {
+      "url": "https://api.epicgames.dev/sdk/v1/default",
+      "locator": "services.MatchmakingService.BaseUrl and RateLimiter.MatchmakingClient.Operations"
+    },
+    "usableFromNormalAccount": "no",
+    "status": "untested",
+    "priority": 3,
+    "confidence": "MEDIUM",
+    "categories": ["matchmaking"],
+    "notes": "Internal per Epic. Listed so nobody hunts for it twice."
+  },
+  {
+    "id": "v2-eos-lobby-socket",
+    "title": "EOS Lobby socket",
+    "service": "EOS Lobby",
+    "method": "WSS",
+    "url": "wss://api.epicgames.dev/lobby/v1/:deploymentId/lobbies/connect",
+    "auth": {
+      "required": true,
+      "type": "eos-access-token",
+      "scope": "EOS deployment id"
+    },
+    "requestBody": "EOS lobby protocol frames",
+    "queryParams": [],
+    "purpose": "The lobby (not party) transport that EOS SDK games use. Read from Epic's SDK config.",
+    "source": {
+      "url": "https://api.epicgames.dev/sdk/v1/default",
+      "locator": "client.LobbyClient.LobbySocketURL"
+    },
+    "usableFromNormalAccount": "no",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "HIGH",
+    "categories": ["social"],
+    "notes": "Needs an EOS deployment id and an EOS token, not a Fortnite eg1 token. Fortnite uses its own party service, so this is context, not a tool."
+  },
+  {
+    "id": "v2-eos-connect-socket",
+    "title": "EOS EpicConnect messaging socket",
+    "service": "EOS Connect",
+    "method": "WSS",
+    "url": "wss://connect.epicgames.dev/v2",
+    "auth": {
+      "required": true,
+      "type": "eos-access-token",
+      "scope": "EOS Connect"
+    },
+    "requestBody": "EOS messaging frames",
+    "queryParams": [],
+    "purpose": "The messaging transport EOS uses for friend and presence events. Read from Epic's SDK config.",
+    "source": {
+      "url": "https://api.epicgames.dev/sdk/v1/default",
+      "locator": "client.Messaging.EpicConnect.Urlv2"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "MEDIUM",
+    "categories": ["social"],
+    "notes": "Same token family as the lobby socket."
+  },
+  {
+    "id": "v2-eos-notifications-socket",
+    "title": "EOS notifications socket (STOMP)",
+    "service": "EOS Notifications",
+    "method": "WSS",
+    "url": "wss://api.epicgames.dev/notifications/v1/:deploymentId/connect",
+    "auth": {
+      "required": true,
+      "type": "eos-access-token",
+      "scope": "EOS deployment id"
+    },
+    "requestBody": "STOMP frames",
+    "queryParams": [],
+    "purpose": "Server-push channel for EOS events. Read from Epic's SDK config.",
+    "source": {
+      "url": "https://api.epicgames.dev/sdk/v1/default",
+      "locator": "client.Messaging.Stomp.Url"
+    },
+    "usableFromNormalAccount": "no",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "MEDIUM",
+    "categories": ["social"],
+    "notes": "Needs an EOS deployment id."
+  },
+  {
+    "id": "v2-eos-oauth-v1-token",
+    "title": "EOS v1 token endpoint",
+    "service": "EOS Auth",
+    "method": "POST",
+    "url": "https://api.epicgames.dev/epic/oauth/v1/token",
+    "auth": {
+      "required": false,
+      "type": "basic-client-credentials",
+      "scope": "depends on the grant"
+    },
+    "requestBody": "form: grant_type=authorization_code&code=&redirect_uri= (also refresh_token)",
+    "queryParams": [],
+    "purpose": "Version 1 of the EOS token endpoint. The v1 catalogue has auth/v1/oauth/token and epic/oauth/v2/token, not this one.",
+    "source": {
+      "url": "https://github.com/Christian1100/Fortnite-Matchmaking-Bot/blob/main/http_client.py",
+      "locator": "http_client.py:64"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "HIGH",
+    "categories": ["authentication"],
+    "notes": "A lobby bot uses it with client Basic auth to get an EOS token for the deployment."
+  },
+  {
+    "id": "v2-eos-oauth-v1-jwks",
+    "title": "EOS v1 public key set",
+    "service": "EOS Auth",
+    "method": "GET",
+    "url": "https://api.epicgames.dev/epic/oauth/v1/.well-known/jwks.json",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Verifies EOS v1 tokens. The v1 catalogue has only the v2 key set.",
+    "source": {
+      "url": "https://github.com/Christian1100/Fortnite-Matchmaking-Bot/blob/main/http_client.py",
+      "locator": "http_client.py:52"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "HIGH",
+    "categories": ["authentication"],
+    "notes": "Public, no auth."
+  },
+  {
+    "id": "v2-ecosystem-genres",
+    "title": "Fortnite Data API: genre list",
+    "service": "Fortnite Data API",
+    "method": "GET",
+    "url": "https://api.fortnite.com/ecosystem/v1/genres",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Genre slugs for the island ranking routes.",
+    "source": {
+      "url": "https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml",
+      "locator": "paths./genres; Epic page https://dev.epicgames.com/documentation/fortnite/using-fortnite-data-api-in-fortnite"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "HIGH",
+    "categories": ["creative-discovery"],
+    "notes": "Epic states the Data API needs no authentication."
+  },
+  {
+    "id": "v2-ecosystem-genre-rankings",
+    "title": "Fortnite Data API: rankings in one genre",
+    "service": "Fortnite Data API",
+    "method": "GET",
+    "url": "https://api.fortnite.com/ecosystem/v1/genres/:slug/rankings",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": ["at", "after", "before", "size"],
+    "purpose": "Ranked islands in a genre at one time.",
+    "source": {
+      "url": "https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml",
+      "locator": "paths./genres/{slug}/rankings"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "HIGH",
+    "categories": ["creative-discovery"],
+    "notes": "Read-only."
+  },
+  {
+    "id": "v2-ecosystem-island-rankings",
+    "title": "Fortnite Data API: one island's rank history",
+    "service": "Fortnite Data API",
+    "method": "GET",
+    "url": "https://api.fortnite.com/ecosystem/v1/islands/:code/rankings",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": ["from", "to"],
+    "purpose": "Genre rank snapshots for one island code.",
+    "source": {
+      "url": "https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml",
+      "locator": "paths./islands/{code}/rankings"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "HIGH",
+    "categories": ["creative-discovery"],
+    "notes": "Read-only."
+  },
+  {
+    "id": "v2-ecosystem-island-metric",
+    "title": "Fortnite Data API: one metric series for one island",
+    "service": "Fortnite Data API",
+    "method": "GET",
+    "url": "https://api.fortnite.com/ecosystem/v1/islands/:code/metrics/:interval/:metric",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": ["from", "to"],
+    "purpose": "One metric for one island. Metric values: peak-ccu, favorites, minutes-played, average-minutes-per-player, recommendations, unique-players, plays, retention. Interval: day, hour, minute; retention is day only.",
+    "source": {
+      "url": "https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml",
+      "locator": "paths./islands/{code}/metrics/{interval}/{metric}; one row for the family replaces the two literal rows first written"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "HIGH",
+    "categories": ["creative-discovery"],
+    "notes": "Read-only."
+  },
+  {
+    "id": "v2-ecosystem-metrics",
+    "title": "Fortnite Data API: ecosystem-wide metrics",
+    "service": "Fortnite Data API",
+    "method": "GET",
+    "url": "https://api.fortnite.com/ecosystem/v1/metrics/:interval",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": ["metrics", "from", "to"],
+    "purpose": "Ecosystem totals for the requested interval.",
+    "source": {
+      "url": "https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml",
+      "locator": "paths./metrics/{interval}"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "HIGH",
+    "categories": ["creative-discovery"],
+    "notes": "Read-only."
+  },
+  {
+    "id": "v2-ecosystem-metrics-in-client-peak-ccu",
+    "title": "Fortnite Data API: peak players in client",
+    "service": "Fortnite Data API",
+    "method": "GET",
+    "url": "https://api.fortnite.com/ecosystem/v1/metrics/:interval/in-client-peak-ccu",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": ["from", "to"],
+    "purpose": "Peak concurrent players sitting in a client, not in a match.",
+    "source": {
+      "url": "https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml",
+      "locator": "paths./metrics/{interval}/in-client-peak-ccu"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "HIGH",
+    "categories": ["creative-discovery"],
+    "notes": "Read-only."
+  },
+  {
+    "id": "v2-ecosystem-metrics-in-match-peak-ccu",
+    "title": "Fortnite Data API: peak players in match",
+    "service": "Fortnite Data API",
+    "method": "GET",
+    "url": "https://api.fortnite.com/ecosystem/v1/metrics/:interval/in-match-peak-ccu",
+    "auth": {
+      "required": false,
+      "type": "none",
+      "scope": "none"
+    },
+    "requestBody": null,
+    "queryParams": ["from", "to"],
+    "purpose": "Peak concurrent players inside a match.",
+    "source": {
+      "url": "https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml",
+      "locator": "paths./metrics/{interval}/in-match-peak-ccu"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "HIGH",
+    "categories": ["creative-discovery"],
+    "notes": "Read-only."
+  }
+]
