@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import secrets
 import sys
@@ -25,7 +26,10 @@ KEY = "Default:MatchmakingInfo_j"
 PARTY_KEY = "Default:PartyMatchmakingInfo_j"
 SETTING_NAMES = ("BuildMode", "TeamSize", "SquadFill", "Ranked", "Region")
 STALE_REVISION = "51018"
-DEFAULT_SESSION = Path(__file__).resolve().parent.parent / "test" / ".session.json"
+SESSION_ENV = "MODE_LAUNCH_SESSION"
+DEFAULT_SESSION = Path(__file__).resolve().parent.parent / "mode-launch" / ".session" / "session.json"
+REFRESH_MARGIN_SECONDS = 120
+LOGIN_COMMAND = "cd mode-launch && python3 -m modelaunch.main login --code CODE"
 
 
 class ToolError(Exception):
@@ -192,16 +196,25 @@ class LiveTransport:
             raise ToolError(f"network error: {exc.reason}") from None
 
 
-def load_session(path=DEFAULT_SESSION):
-    """Read the token file the test kit already writes. Never print it."""
-    path = Path(path)
+def session_file() -> Path:
+    """The mode-launch session file. MODE_LAUNCH_SESSION moves it."""
+    chosen = os.environ.get(SESSION_ENV, "").strip()
+    return Path(chosen).expanduser() if chosen else DEFAULT_SESSION
+
+
+def load_session(path=None):
+    """Read the mode-launch session. Never print the token."""
+    path = Path(path) if path else session_file()
     if not path.exists():
-        raise ToolError(f"no session file at {path}; run: python3 test/auth.py <code>")
-    data = json.loads(path.read_text())
-    if int(data.get("expires_at", 0)) <= int(time.time()):
-        raise ToolError("session expired; run: python3 test/auth.py <code>")
-    if not data.get("access_token") or not data.get("account_id"):
-        raise ToolError("session file has no token; run: python3 test/auth.py <code>")
+        raise ToolError(f"no session file at {path}; run: {LOGIN_COMMAND}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise ToolError(f"the session file at {path} is damaged; run: {LOGIN_COMMAND}") from None
+    if not isinstance(data, dict) or not data.get("access_token") or not data.get("account_id"):
+        raise ToolError(f"the session file has no sign-in; run: {LOGIN_COMMAND}")
+    if float(data.get("expires_at") or 0) - REFRESH_MARGIN_SECONDS <= time.time():
+        raise ToolError(f"the session is expired; run: {LOGIN_COMMAND}")
     return data
 
 
@@ -228,7 +241,7 @@ def run(args, transport, account_id, now_fn=time.time, sleep_fn=time.sleep):
         raise ToolError(f"cannot read the party: HTTP {status} {text[:300]}")
     party, rows = summarise(json.loads(text), account_id)
     if party is None:
-        raise ToolError("not in a party; open the lobby or run test/party.py create")
+        raise ToolError("not in a party; open the lobby or create a party first")
 
     print(f"  party id: {party.get('id')}")
     print(f"  party revision: {party.get('revision')}")
@@ -354,17 +367,19 @@ def parse_args(argv=None):
     parser.add_argument("--fill", help="SquadFill, e.g. Fill or NoFill")
     parser.add_argument("--ranked", help="Ranked, e.g. false")
     parser.add_argument("--region", default="NAE", help="Region (default NAE)")
-    parser.add_argument("--lead", type=int, default=120, help="seconds added to your timestamp (default 120)")
+    parser.add_argument("--lead", type=int, default=5,
+                        help="seconds added to your timestamp (default 5, 20 is the safe maximum for a first run)")
     parser.add_argument("--rejoin", action="store_true", help="also do the party write and one member removal")
     parser.add_argument("--live", action="store_true", help="send the writes (default is a dry run)")
-    parser.add_argument("--session-file", default=str(DEFAULT_SESSION))
+    parser.add_argument("--session-file", default=None,
+                        help=f"session file (default {DEFAULT_SESSION}, or ${SESSION_ENV})")
     return parser.parse_args(argv)
 
 
 def main(argv=None, transport=None, session=None, now_fn=time.time, sleep_fn=time.sleep):
     args = parse_args(argv)
     if transport is None or session is None:
-        session = session or load_session(args.session_file)
+        session = session or load_session(args.session_file or session_file())
         transport = transport or LiveTransport(session["access_token"])
     try:
         return run(args, transport, session["account_id"], now_fn=now_fn, sleep_fn=sleep_fn)
