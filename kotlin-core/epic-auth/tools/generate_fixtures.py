@@ -20,10 +20,10 @@ socket server. The server records the request bytes exactly, so the Kotlin test 
 own request bytes, header order and body with Python's. The local port is replaced by `PORT`
 before it is stored, because the test uses a different free port each run.
 
-`kotlin-core/epic-auth/src/main/resources/com/fortnitecloud/epic/html_entities.json.gz` holds
-Python's HTML5 entity table, its invalid numeric references and its invalid code points, so the
-Kotlin `Html.unescape` makes the same text. The files are gzipped because the table is a few
-tens of kilobytes and nothing reads them by hand; `gunzip` shows the JSON.
+`kotlin-core/epic-auth/src/main/resources/com/fortnitecloud/epic/html_entities_1.json.gz` and
+`html_entities_2.json.gz` hold Python's HTML5 entity table, its invalid numeric references and
+its invalid code points, so the Kotlin `Html.unescape` makes the same text. The table is split
+and gzipped to keep each file small; `gunzip` shows the JSON.
 """
 from __future__ import annotations
 
@@ -431,15 +431,19 @@ def http_cases() -> list[dict]:
 # Entry point ---------------------------------------------------------------------------------
 
 def write_entities() -> None:
-    value = {
-        "entities": dict(html.entities.html5),
+    entries = list(html.entities.html5.items())
+    half = len(entries) // 2
+    first = {
+        "entities": dict(entries[:half]),
         "invalid_charrefs": {str(key): item for key, item in html._invalid_charrefs.items()},
         "invalid_codepoints": sorted(html._invalid_codepoints),
     }
+    second = {"entities": dict(entries[half:])}
     MAIN_RESOURCES.mkdir(parents=True, exist_ok=True)
-    data = (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    with gzip.open(MAIN_RESOURCES / "html_entities.json.gz", "wb", compresslevel=9) as handle:
-        handle.write(data)
+    for name, value in (("html_entities_1.json.gz", first), ("html_entities_2.json.gz", second)):
+        data = (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        with gzip.open(MAIN_RESOURCES / name, "wb", compresslevel=9) as handle:
+            handle.write(data)
 
 
 def main() -> None:
@@ -460,7 +464,7 @@ def main() -> None:
     write_entities()
 
     total = sum(1 for _ in FIXTURES.glob("*.json.gz"))
-    print(f"wrote {total} fixture files and html_entities.json.gz")
+    print(f"wrote {total} fixture files and 2 html entity files")
     print(f"sign-in cases: {len(pages)}")
     print(f"http cases: {len(http)}")
 
