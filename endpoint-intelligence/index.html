@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fortnite Endpoint Catalog</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#ffffff; --ink:#14171c; --muted:#5c6673; --line:#e2e6ec;
+    --accent:#1f5eff; --accent-soft:#eaf0ff; --green:#0f7a4a; --green-soft:#e6f4ec;
+    --amber:#8a5a00; --amber-soft:#fff4dc; --red:#a32a1c; --red-soft:#fdeceb;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif}
+  a{color:var(--accent)}
+  header{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1px solid var(--line);padding:14px 20px}
+  .headrow{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  h1{font-size:16px;margin:0;letter-spacing:-.01em;white-space:nowrap}
+  h1 span{color:var(--muted);font-weight:500}
+  .searchwrap{flex:1;min-width:240px;position:relative}
+  #q{width:100%;padding:9px 12px 9px 34px;border:1px solid var(--line);border-radius:8px;background:#fbfcfe;font:inherit;color:var(--ink)}
+  #q:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+  .searchwrap svg{position:absolute;left:10px;top:10px;opacity:.45}
+  .count{color:var(--muted);font-size:13px;white-space:nowrap}
+  .count b{color:var(--ink);font-variant-numeric:tabular-nums}
+  main{display:grid;grid-template-columns:236px minmax(0,1fr);gap:0;align-items:start}
+  aside{border-right:1px solid var(--line);background:var(--panel);padding:16px;position:sticky;top:63px;max-height:calc(100vh - 63px);overflow:auto}
+  .fgroup{margin-bottom:18px}
+  .fgroup h2{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 8px}
+  .chk{display:flex;align-items:center;gap:7px;padding:3px 0;font-size:13px;cursor:pointer}
+  .chk input{margin:0}
+  .chk .n{margin-left:auto;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+  select,input[type=text].mini{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:#fbfcfe;font:inherit;font-size:13px}
+  #list{padding:16px 20px 60px;min-height:60vh}
+  .card{width:100%;text-align:left;display:block;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px 13px;margin-bottom:8px;cursor:pointer;font:inherit;color:inherit}
+  .card:hover{border-color:#c9d3e2;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+  .card.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+  .top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+  .path{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+  .title{color:var(--muted);font-size:12.5px;margin-top:3px}
+  .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .b{font-size:11px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:#fbfcfe;white-space:nowrap}
+  .m{font-family:var(--mono);font-size:11px;font-weight:700;padding:1px 7px;border-radius:5px;border:1px solid;letter-spacing:.02em}
+  .m-GET{color:#0b5cad;border-color:#bcd8f5;background:#eaf4fe}
+  .m-POST{color:#0f7a4a;border-color:#bfe3cf;background:var(--green-soft)}
+  .m-PUT{color:#8a5a00;border-color:#f0bcae;background:var(--amber-soft)}
+  .m-PATCH{color:#7a3d9c;border-color:#e0c8ee;background:#f7edfc}
+  .m-DELETE{color:#a32a1c;border-color:#f1c9c4;background:var(--red-soft)}
+  .h-HIGH{color:var(--green);background:var(--green-soft);border-color:#bfe3cf}
+  .h-MEDIUM{color:var(--amber);background:var(--amber-soft);border-color:#f0dcae}
+  .h-LOW{color:var(--red);background:var(--red-soft);border-color:#f1c9c4}
+  .ro{color:var(--green)} .sc{color:var(--amber)} .un{color:var(--muted)}
+  #more{margin:10px auto;display:block;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;font:inherit}
+  /* detail */
+  #scrim{position:fixed;inset:0;background:rgba(14,18,25,.28);z-index:30;display:none}
+  #detail{position:fixed;top:0;right:0;bottom:0;width:min(760px,92vw);background:var(--panel);z-index:31;box-shadow:-8px 0 30px rgba(16,24,40,.14);display:none;flex-direction:column}
+  #detail.open{display:flex}
+  #scrim.open{display:block}
+  .dhead{padding:16px 20px 12px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+  .dhead h2{font-size:15px;margin:0 0 4px}
+  .dhead .sub{font-family:var(--mono);font-size:12.5px;word-break:break-all;color:var(--muted)}
+  .x{margin-left:auto;border:1px solid var(--line);background:#fbfcfe;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;padding:5px 9px}
+  .dbody{overflow:auto;padding:16px 20px 40px}
+  .kv{display:grid;grid-template-columns:132px minmax(0,1fr);gap:6px 14px;font-size:13px;margin-bottom:14px}
+  .kv dt{color:var(--muted)}
+  .kv dd{margin:0;word-break:break-word}
+  h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:20px 0 8px}
+  p.desc{margin:0 0 6px;white-space:pre-wrap}
+  ul.params{margin:0;padding-left:18px}
+  ul.params li{margin-bottom:3px}
+  ul.params code{font-family:var(--mono);font-size:12px;background:#f3f5f9;padding:1px 5px;border-radius:4px}
+  pre{background:#0f1420;color:#d8e0ee;padding:12px 13px;border-radius:8px;overflow:auto;font-family:var(--mono);font-size:12px;line-height:1.5;margin:0 0 10px;max-height:340px}
+  .label{font-size:12px;color:var(--muted);margin:0 0 5px}
+  .note{font-size:12.5px;color:var(--muted);background:#f8fafc;border:1px solid var(--line);border-radius:7px;padding:9px 11px}
+  .empty{padding:60px 20px;text-align:center;color:var(--muted)}
+  .empty code{font-family:var(--mono);background:#eef1f6;padding:2px 6px;border-radius:5px}
+  footer{padding:10px 20px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);background:var(--panel)}
+  @media (max-width:860px){
+    main{grid-template-columns:1fr}
+    aside{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+    #detail{width:100vw}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="headrow">
+    <h1>Fortnite Endpoint Catalog <span>· static</span></h1>
+    <div class="searchwrap">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search title, path, service, category, keyword…  (press /)" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="count" id="count">loading…</div>
+  </div>
+</header>
+
+<main>
+  <aside id="filters">
+    <div class="fgroup">
+      <h2>Access</h2>
+      <div id="fAccess"></div>
+    </div>
+    <div class="fgroup">
+      <h2>Login</h2>
+      <div id="fLogin"></div>
+    </div>
+    <div class="fgroup">
+      <h2>Method</h2>
+      <div id="fMethod"></div>
+    </div>
+    <div class="fgroup">
+      <h2>Confidence</h2>
+      <div id="fConf"></div>
+    </div>
+    <div class="fgroup">
+      <h2>Category</h2>
+      <div id="fCat"></div>
+    </div>
+    <div class="fgroup">
+      <h2>Service</h2>
+      <select id="fService"><option value="">All services</option></select>
+    </div>
+    <div class="fgroup">
+      <h2>Source</h2>
+      <select id="fSource"><option value="">All sources</option></select>
+    </div>
+    <div class="fgroup">
+      <h2>Kind</h2>
+      <select id="fKind">
+        <option value="">All kinds</option>
+        <option value="http">HTTP endpoint only</option>
+        <option value="profile-operation">Profile operation only</option>
+      </select>
+    </div>
+  </aside>
+
+  <section id="list" aria-live="polite"></section>
+</main>
+<footer id="foot">Data: endpoint_catalog.json · every entry traces to a file and line in the repository clone</footer>
+
+<div id="scrim"></div>
+<aside id="detail" role="dialog" aria-modal="true" aria-label="Endpoint detail">
+  <div class="dhead">
+    <div style="min-width:0">
+      <h2 id="dTitle">—</h2>
+      <div class="sub" id="dPath"></div>
+    </div>
+    <button class="x" id="dClose" aria-label="Close">×</button>
+  </div>
+  <div class="dbody" id="dBody"></div>
+</aside>
+
+<script>
+(function(){
+  "use strict";
+  var state = {
+    q: "", access: new Set(), login: new Set(), method: new Set(), conf: new Set(),
+    cat: "", service: "", repo: "", kind: "", limit: 150, all: [], rows: [], selected: null
+  };
+  var MAIN_REPO = "LeleDerGrasshalmi/FortniteEndpointsDocumentation";
+  var repoOf = function(e){ return (e.source && e.source.repo) || MAIN_REPO; };
+  var sourceHref = function(e){
+    var f = e.source.file, r = e.source.repo;
+    if(!r) return "https://github.com/" + MAIN_REPO + "/blob/main/" + encodeURI(f) + "#L" + e.source.line;
+    if(r.indexOf("gist:") === 0) return "https://gist.github.com/" + r.slice(5);
+    return "https://github.com/" + r + "/blob/HEAD/" + encodeURI(f.split("/").slice(2).join("/")) + "#L" + e.source.line;
+  };
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  };
+  var accessOf = function(e){
+    return e.readOnly ? "read-only" : (e.stateChanging ? "state-changing" : "unknown");
+  };
+  var accessClass = function(e){ return e.readOnly ? "ro" : (e.stateChanging ? "sc" : "un"); };
+
+  function counts(list, fn){
+    var m = new Map();
+    list.forEach(function(e){ var k = fn(e); if(k) m.set(k, (m.get(k)||0)+1); });
+    return m;
+  }
+
+  function buildFilters(){
+    var access = [["read-only","Read-only"],["state-changing","State-changing"],["unknown","Unknown"]];
+    $("fAccess").innerHTML = access.map(function(a){
+      var n = state.all.filter(function(e){ return accessOf(e) === a[0]; }).length;
+      return '<label class="chk"><input type="checkbox" data-k="access" value="'+a[0]+'">'+a[1]+'<span class="n">'+n+'</span></label>';
+    }).join("");
+
+    var lr = state.all.filter(function(e){ return e.authRequired; }).length;
+    $("fLogin").innerHTML =
+      '<label class="chk"><input type="checkbox" data-k="login" value="yes">Login required<span class="n">'+lr+'</span></label>' +
+      '<label class="chk"><input type="checkbox" data-k="login" value="no">No login<span class="n">'+(state.all.length-lr)+'</span></label>';
+
+    var order = ["GET","POST","PUT","PATCH","DELETE","UNKNOWN"];
+    var mc = counts(state.all, function(e){ return e.method; });
+    $("fMethod").innerHTML = order.filter(function(m){ return mc.get(m); }).map(function(m){
+      return '<label class="chk"><input type="checkbox" data-k="method" value="'+m+'"><span class="m m-'+m+'">'+m+'</span><span class="n">'+mc.get(m)+'</span></label>';
+    }).join("");
+
+    var cc = counts(state.all, function(e){ return e.confidence; });
+    $("fConf").innerHTML = ["HIGH","MEDIUM","LOW","UNKNOWN"].filter(function(c){ return cc.get(c); }).map(function(c){
+      return '<label class="chk"><input type="checkbox" data-k="conf" value="'+c+'"><span class="b h-'+c+'">'+c+'</span><span class="n">'+cc.get(c)+'</span></label>';
+    }).join("");
+
+    var catc = counts(state.all.flatMap(function(e){ return e.categories; }), function(c){ return c; });
+    var cats = Array.from(catc.entries()).sort(function(a,b){ return b[1]-a[1]; });
+    $("fCat").innerHTML = '<select id="selCat"><option value="">All categories</option>' + cats.map(function(c){
+      return '<option value="'+esc(c[0])+'">'+esc(c[0])+' ('+c[1]+')</option>';
+    }).join("") + '</select>';
+    $("selCat").addEventListener("change", function(){ state.cat = this.value; state.limit = 150; render(); });
+
+    var svc = Array.from(new Set(state.all.map(function(e){ return e.service; }))).sort();
+    $("fService").innerHTML = '<option value="">All services</option>' + svc.map(function(s){
+      return '<option value="'+esc(s)+'">'+esc(s)+'</option>';
+    }).join("");
+
+    var rc = counts(state.all, repoOf);
+    var repos = Array.from(rc.keys()).sort(function(a, b){
+      if(a === MAIN_REPO) return -1;
+      if(b === MAIN_REPO) return 1;
+      return rc.get(b) - rc.get(a) || a.localeCompare(b);
+    });
+    $("fSource").innerHTML = '<option value="">All sources</option>' + repos.map(function(r){
+      var label = r === MAIN_REPO ? "Main repo (LeleDerGrasshalmi)" : r.replace(/^gist:/, "gist: ");
+      return '<option value="'+esc(r)+'">'+esc(label)+' ('+rc.get(r)+')</option>';
+    }).join("");
+  }
+
+  function matches(e){
+    if(state.kind && e.kind !== state.kind) return false;
+    if(state.repo && repoOf(e) !== state.repo) return false;
+    if(state.service && e.service !== state.service) return false;
+    if(state.cat && e.categories.indexOf(state.cat) === -1) return false;
+    if(state.access.size && !state.access.has(accessOf(e))) return false;
+    if(state.login.size && !state.login.has(e.authRequired ? "yes" : "no")) return false;
+    if(state.method.size && !state.method.has(e.method)) return false;
+    if(state.conf.size && !state.conf.has(e.confidence)) return false;
+    if(!state.q) return true;
+    var q = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+    var hay = [e.title, e.path, e.url, e.service, e.method, e.id, e.description || "",
+               (e.categories||[]).join(" "), e.functionality || "", (e.responseShape||[]).join(" "),
+               (e.coverage && e.coverage.description ? "" : "")].join(" ").toLowerCase();
+    return q.every(function(t){ return hay.indexOf(t) !== -1; });
+  }
+
+  function render(){
+    var rows = state.all.filter(matches);
+    state.rows = rows;
+    $("count").innerHTML = "<b>" + rows.length.toLocaleString() + "</b> of " + state.all.length.toLocaleString() + " endpoints";
+    if(!rows.length){
+      $("list").innerHTML = '<div class="empty">No endpoint matches this filter.<br>Clear the search or a filter and try again.</div>';
+      return;
+    }
+    var shown = rows.slice(0, state.limit);
+    var shortTitle = function(t){
+      var i = t.indexOf(" - ");
+      return i > 0 ? t.slice(i + 3) : t;
+    };
+    var html = shown.map(function(e, i){
+      var tags = (e.categories||[]).slice(0,4).map(function(c){ return '<span class="b">'+esc(c)+'</span>'; }).join("");
+      return '<button class="card'+(state.selected===e.id?' sel':'')+'" data-id="'+esc(e.id)+'">' +
+        '<div class="top"><span class="m m-'+esc(e.method)+'">'+esc(e.method)+'</span>' +
+        '<span class="path">'+esc(e.path)+'</span>' +
+        '<span class="b h-'+esc(e.confidence)+'">'+esc(e.confidence)+'</span>' +
+        '<span class="b '+accessClass(e)+'">'+esc(accessOf(e))+'</span></div>' +
+        '<div class="title">'+esc(shortTitle(e.title))+' · '+esc(e.service)+'</div>' +
+        '<div class="badges">'+tags+
+        (e.source && e.source.repo ? '<span class="b">'+esc(e.source.repo.split("/").pop())+'</span>' : '')+
+        '</div></button>';
+    }).join("");
+    if(rows.length > state.limit){
+      html += '<button id="more">Show '+Math.min(200, rows.length-state.limit)+' more ('+(rows.length-state.limit)+' left)</button>';
+    }
+    $("list").innerHTML = html;
+    var more = $("more");
+    if(more) more.addEventListener("click", function(){ state.limit += 200; render(); });
+  }
+
+  function paramsBlock(title, arr){
+    if(!arr || !arr.length) return "";
+    return "<h3>"+esc(title)+"</h3><ul class='params'>" + arr.map(function(p){
+      return "<li><code>"+esc(p.name)+"</code>" + (p.description ? " — "+esc(p.description) : "") + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  function openDetail(id){
+    var e = state.all.find(function(x){ return x.id === id; });
+    if(!e) return;
+    state.selected = id;
+    document.querySelectorAll(".card").forEach(function(c){ c.classList.toggle("sel", c.dataset.id === id); });
+    $("dTitle").textContent = e.title;
+    $("dPath").textContent = e.method + " " + e.path;
+    var h = [];
+    h.push('<div class="badges" style="margin:0 0 12px">' +
+      '<span class="m m-'+esc(e.method)+'">'+esc(e.method)+'</span>' +
+      '<span class="b h-'+esc(e.confidence)+'">confidence '+esc(e.confidence)+'</span>' +
+      '<span class="b '+accessClass(e)+'">'+esc(accessOf(e))+'</span>' +
+      (e.categories||[]).map(function(c){ return '<span class="b">'+esc(c)+'</span>'; }).join("") + '</div>');
+    h.push('<dl class="kv">');
+    h.push('<dt>Service</dt><dd>'+esc(e.service)+'</dd>');
+    h.push('<dt>Full URL</dt><dd style="font-family:var(--mono);font-size:12px;word-break:break-all">'+esc(e.url)+'</dd>');
+    h.push('<dt>Kind</dt><dd>'+esc(e.kind === "http" ? "HTTP endpoint" : "MCP profile operation")+'</dd>');
+    h.push('<dt>Auth</dt><dd>'+(e.auth && (e.auth.documented || e.kind==="profile-operation")
+      ? esc(e.auth.text || (e.auth.required ? "required (details not documented)" : "not required"))
+      : "not documented")+'</dd>');
+    h.push('<dt>Login</dt><dd>'+ (e.authRequired
+      ? (e.external ? "not stated by this source — treated as required by the catalog rule"
+        : (e.auth && e.auth.documented ? "required — needs a token" : "required — the page has no auth line, but the MCP endpoint is account-scoped"))
+      : "not required — the page says Auth Required: No") +'</dd>');
+    if(e.profile) h.push('<dt>Profiles</dt><dd><code>'+esc(e.profile)+'</code></dd>');
+    h.push('<dt>Source</dt><dd>'+(e.source.repo ? '<a href="'+esc(sourceHref(e))+'">'+esc(e.source.repo)+'</a><br>' : '')+
+      '<a href="'+esc(sourceHref(e))+'">'+esc(e.source.file)+'#L'+e.source.line+'</a></dd>');
+    h.push('</dl>');
+
+    h.push('<h3>Description</h3>');
+    h.push('<p class="desc">'+(e.description ? esc(e.description) : '<em>Not documented.</em>')+'</p>');
+    if(e.descriptionSource === "title") h.push('<div class="note">Derived from the page title. The file has no prose description.</div>');
+
+    h.push(paramsBlock("Path parameters", e.pathParams));
+    h.push(paramsBlock("Query parameters", e.queryParams));
+    h.push(paramsBlock("Parameters", e.parameters));
+    h.push(paramsBlock("Headers", e.headers));
+
+    if(e.requestBody){
+      h.push('<h3>Request body</h3>');
+      if(e.requestBody.shape && e.requestBody.shape.length){
+        h.push('<p class="label">Top-level keys: <code>'+e.requestBody.shape.map(esc).join("</code>, <code>")+'</code></p>');
+      }
+      h.push('<pre>'+esc(e.requestBody.raw)+'</pre>');
+    }
+    if(e.requestExample){
+      h.push('<h3>Example request</h3><pre>'+esc(e.requestExample.raw)+'</pre>');
+    }
+    if(e.responseShape && e.responseShape.length){
+      h.push('<h3>Response shape</h3><p class="label">Top-level keys: <code>'+e.responseShape.map(esc).join("</code>, <code>")+'</code></p>');
+    }
+    if(e.responses && e.responses.length){
+      h.push('<h3>Example response</h3>');
+      e.responses.forEach(function(r){
+        var label = r.label || "example";
+        if(r.statusNote){
+          h.push('<p class="label">'+esc(label)+' — '+esc(r.statusNote)+'</p>');
+        } else {
+          h.push('<p class="label">'+esc(label)+'</p><pre>'+esc(r.raw)+'</pre>');
+        }
+      });
+    }
+    if(e.responseNotes && e.responseNotes.length){
+      h.push('<h3>Documented response fields</h3><ul class="params">' + e.responseNotes.map(function(n){
+        return "<li><code>"+esc(n.name)+"</code>"+(n.description ? " — "+esc(n.description) : "")+"</li>";
+      }).join("") + '</ul>');
+    }
+    if(e.otherSections && e.otherSections.length){
+      e.otherSections.forEach(function(s){
+        h.push('<h3>'+esc(s.heading)+'</h3><p class="note">'+esc(s.text)+'</p>');
+      });
+    }
+    if(e.schemaReference){
+      h.push('<h3>Schema / model</h3><p class="note">'+esc(e.schemaReference)+'</p>');
+    }
+    if(e.relatedDocs && e.relatedDocs.length){
+      h.push('<h3>Referenced pages</h3><ul class="params">'+e.relatedDocs.map(function(r){
+        return "<li><code>"+esc(r)+"</code></li>";
+      }).join("")+"</ul>");
+    }
+    h.push('<h3>Evidence</h3><p class="note">'+esc(e.evidence)+'</p>');
+    $("dBody").innerHTML = h.join("");
+    $("dBody").scrollTop = 0;
+    $("detail").classList.add("open");
+    $("scrim").classList.add("open");
+    if(location.hash !== "#" + e.id){ history.replaceState(null, "", "#" + e.id); }
+  }
+
+  function closeDetail(){
+    $("detail").classList.remove("open");
+    $("scrim").classList.remove("open");
+    state.selected = null;
+    document.querySelectorAll(".card.sel").forEach(function(c){ c.classList.remove("sel"); });
+    if(location.hash) history.replaceState(null, "", location.pathname + location.search);
+  }
+
+  function wire(){
+    $("q").addEventListener("input", function(){ state.q = this.value.trim(); state.limit = 150; render(); });
+    document.addEventListener("keydown", function(ev){
+      if(ev.key === "/" && document.activeElement !== $("q")){ ev.preventDefault(); $("q").focus(); }
+      if(ev.key === "Escape") closeDetail();
+    });
+    $("filters").addEventListener("change", function(ev){
+      var t = ev.target;
+      if(t.dataset && t.dataset.k){
+        var set = state[t.dataset.k];
+        if(t.checked) set.add(t.value); else set.delete(t.value);
+        state.limit = 150; render();
+        return;
+      }
+      if(t.id === "fService"){ state.service = t.value; state.limit = 150; render(); }
+      if(t.id === "fSource"){ state.repo = t.value; state.limit = 150; render(); }
+      if(t.id === "fKind"){ state.kind = t.value; state.limit = 150; render(); }
+    });
+    $("list").addEventListener("click", function(ev){
+      var card = ev.target.closest(".card");
+      if(card) openDetail(card.dataset.id);
+    });
+    $("dClose").addEventListener("click", closeDetail);
+    $("scrim").addEventListener("click", closeDetail);
+  }
+
+  function fail(msg){
+    $("count").textContent = "no data";
+    $("list").innerHTML = '<div class="empty"><p><strong>Could not load endpoint_catalog.json.</strong></p>' +
+      '<p>'+esc(msg)+'</p><p>Open this page over HTTP, not from the file system:<br>' +
+      '<code>python3 -m http.server 3000</code><br>then open <code>http://localhost:3000/</code>.</p></div>';
+  }
+
+  fetch("endpoint_catalog.json", {cache:"no-store"})
+    .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function(data){
+      state.all = (data.endpoints || []).slice().sort(function(a,b){
+        return a.service.localeCompare(b.service) || a.path.localeCompare(b.path);
+      });
+      $("foot").textContent = "Data: endpoint_catalog.json · " + state.all.length +
+        " endpoints · " + (data.notifications||[]).length + " notifications in the JSON appendix · every entry traces to a file and line";
+      buildFilters();
+      wire();
+      render();
+      if(location.hash.length > 1) openDetail(decodeURIComponent(location.hash.slice(1)));
+    })
+    .catch(function(err){ fail(err.message || String(err)); });
+})();
+</script>
+</body>
+</html>

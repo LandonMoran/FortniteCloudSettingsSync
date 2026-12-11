@@ -51,6 +51,7 @@ jobs:
           python tools/merge_agents.py
           python tools/merge_eos_batch.py
           python tools/build_login_report.py
+          python tools/build_reports.py
 
       - name: Commit the generated files
         run: |
