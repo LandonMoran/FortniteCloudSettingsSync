@@ -17,6 +17,8 @@ from .errors import ModeError
 
 _DEFAULT_PATH = Path(__file__).resolve().parent.parent / "modes.json"
 _NORMALISE = re.compile(r"[^a-z0-9]+")
+# A raw playlist link, for a mode that is not in the list yet.
+_CODE_SHAPE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 
 CONFIRMED = "confirmed"
 UNVERIFIED = "unverified"
@@ -40,10 +42,17 @@ class Mode:
     status: str = UNVERIFIED
     aliases: list = field(default_factory=list)
     note: str = ""
+    # The link the live switch writes. Empty means: use the code.
+    island: str = ""
 
     @property
     def confirmed(self) -> bool:
         return self.status == CONFIRMED
+
+    @property
+    def island_code(self) -> str:
+        """The link Fortnite holds in the member record for this mode."""
+        return self.island or self.code
 
     def keys(self) -> set:
         """Every word that should find this mode."""
@@ -83,7 +92,8 @@ def load(path: Path | None = None) -> list:
             aliases = []
         modes.append(Mode(name=name, code=code, status=status,
                           aliases=[str(alias) for alias in aliases],
-                          note=str(row.get("note") or "")))
+                          note=str(row.get("note") or ""),
+                          island=str(row.get("island") or "").strip()))
     return modes
 
 
@@ -95,6 +105,10 @@ def resolve(text: str, modes=None) -> Mode:
         raise ModeError("There is no mode name. Run mode list to hear the names.")
     found = [mode for mode in modes if wanted in mode.keys()]
     if not found:
+        raw = str(text).strip()
+        if _CODE_SHAPE.match(raw) and "_" in raw:
+            # A raw playlist code works without an entry, like mode set always did.
+            return Mode(name=raw, code=raw, status=UNVERIFIED)
         raise ModeError(f"There is no mode called {text.strip()}. "
                         "Run mode list to hear the names.")
     if len(found) > 1:

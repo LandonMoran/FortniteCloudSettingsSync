@@ -88,6 +88,10 @@ class Launcher:
             save_session(self.session, self.path)
         return self.session.access_token
 
+    def call(self, url: str, *, method: str = "GET", json_body: dict | None = None):
+        """One authorised call, with the one 401 retry. Used by ``mode live``."""
+        return self._call(url, method=method, json_body=json_body)
+
     def _call(self, url: str, *, method: str = "GET", json_body: dict | None = None):
         """One call. A 401 gets one refresh and one retry, and nothing else."""
         token = self._token()

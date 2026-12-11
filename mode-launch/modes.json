@@ -5,9 +5,10 @@
     {
       "name": "Zero Build solo",
       "code": "playlist_blastberrynobuildsolo",
+      "island": "playlist_nobuildbr_solo",
       "status": "confirmed",
       "aliases": ["zero build", "no build solo", "zerobuild"],
-      "note": "The launch-link route accepted this code on 2026-12-10."
+      "note": "The launch-link route accepted this code on 2026-12-10. The live switch writes the island link, proven on 2026-12-10."
     },
     {
       "name": "plain Battle Royale",
