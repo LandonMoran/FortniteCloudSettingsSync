@@ -3,6 +3,7 @@ package com.fortnitecloud.cloudsync
 
 import com.google.gson.JsonParser
 import java.util.Base64
+import java.util.zip.GZIPInputStream
 
 data class SizeFixture(val bytes: Long, val text: String)
 
@@ -24,9 +25,11 @@ class Recordings private constructor(
 ) {
     companion object {
         fun load(): Recordings {
-            val stream = Recordings::class.java.getResourceAsStream("/cloudsync/recordings.json")
-                ?: error("recordings.json is missing from the test resources")
-            val root = stream.use { JsonParser.parseString(it.reader().readText()).asJsonObject }
+            val stream = Recordings::class.java.getResourceAsStream("/cloudsync/recordings.json.gz.b64")
+                ?: error("recordings.json.gz.b64 is missing from the test resources")
+            val compressed = Base64.getMimeDecoder().decode(stream.use { it.reader().readText() })
+            val text = GZIPInputStream(compressed.inputStream()).use { it.reader().readText() }
+            val root = JsonParser.parseString(text).asJsonObject
 
             val sizes = root.getAsJsonArray("sizes").map {
                 val item = it.asJsonObject
