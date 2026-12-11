@@ -4,7 +4,10 @@
  * `kotlin-core/fixtures/generate_offsets.py` walks the same files with the real Python reader and
  * writes the walks to `src/test/resources/tables/`. These tests walk them with the Kotlin reader
  * and compare the text byte for byte: same order, same paths, same types, same offsets, same
- * lengths, same raw bytes.
+ * lengths.
+ *
+ * A file from the game is the `ECFD` container, not a bare save, so one test wraps `built.sav` in a
+ * container and checks the walk is unchanged. That test needs no private file.
  *
  * The real-file tests run only when `kotlin-core/fixtures/real/ClientSettingsXSX.Sav` is present
  * and the generator has written the real-file fixtures. See `src/test/resources/tables/README.md`.
@@ -77,6 +80,24 @@ class OffsetsTest {
         return out.toByteArray()
     }
 
+    /** Wrap a bare save the way the game and cloud storage do: an ECFD header, then zlib. */
+    private fun wrap(data: ByteArray): ByteArray {
+        val header = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        header.put(CLOUD_MAGIC).putInt(0xF619).putInt(1).putInt(data.size)
+        val deflater = java.util.zip.Deflater(9)
+        deflater.setInput(data)
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        out.write(header.array())
+        val buffer = ByteArray(65536)
+        while (!deflater.finished()) {
+            val n = deflater.deflate(buffer)
+            out.write(buffer, 0, n)
+        }
+        deflater.end()
+        return out.toByteArray()
+    }
+
     private fun check(name: String, records: List<Any?>) {
         val expected = text(name) ?: throw AssertionError("missing fixture $name.gz")
         val actual = Tables.text(records)
@@ -116,6 +137,19 @@ class OffsetsTest {
         val raw = inflate(data)
         OffsetWalk.check(raw)
         assertEquals(expected, Tables.text(OffsetWalk.records(raw)))
+    }
+
+    /** A file that came from the game is a container: the walk must be the same inside one. */
+    @Test
+    fun containerPath() {
+        val raw = bytes("built.sav")
+        val bare = OffsetWalk.records(raw)
+        val inside = inflate(wrap(raw))
+        assertArrayEquals(raw, inside)
+        OffsetWalk.check(inside)
+        assertEquals(173, bare.size)
+        assertEquals(Tables.text(bare), Tables.text(OffsetWalk.records(inside)))
+        assertEquals(text("offsets_built.json"), Tables.text(OffsetWalk.records(inside)))
     }
 
     // Round trip ---------------------------------------------------------------------------------
