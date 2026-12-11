@@ -1,6 +1,0 @@
-[
-{"table":"CONSTANTS","entries":[["TURN","turn"],["DEFAULT_SPEED",100.0],["SPEED_LOW",1.0],["SPEED_HIGH",1000.0]]},
-{"table":"DIRECTIONS","entries":[["left","Turn",-1.0,"Turn Left","Turns the camera left while you hold the key, as moving the mouse does."],["right","Turn",1.0,"Turn Right","Turns the camera right while you hold the key, as moving the mouse does."],["up","LookUp",-1.0,"Look Up","Tilts the camera up while you hold the key, as moving the mouse does."],["down","LookUp",1.0,"Look Down","Tilts the camera down while you hold the key, as moving the mouse does."]]},
-{"table":"SPEEDS","entries":[["Turn","Turn Speed","How fast holding Turn Left or Turn Right turns the camera, in percent. X-Axis Sensitivity also changes it. Set a turn key first."],["LookUp","Look Up and Down Speed","How fast holding Look Up or Look Down tilts the camera, in percent. Y-Axis Sensitivity also changes it. Set a key first."]]},
-{"table":"AXES","entries":["LookUp","Turn"]}
-]
