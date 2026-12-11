@@ -34,6 +34,17 @@ class NotLoggedInException : IllegalStateException(
 /** The account is not in a party, or the party has no such member. */
 class PartyNotFoundException(message: String) : IOException(message)
 
+/**
+ * The live switch did not start.
+ *
+ * The tool refuses before it writes when the party has more than one member, or
+ * when the account is in a match or in matchmaking. Nothing was changed.
+ */
+class LiveSwitchRefusedException(message: String) : IOException(message)
+
+/** The party did not come back after the member left it. */
+class LiveSwitchTimeoutException(message: String) : IOException(message)
+
 /** The server sent JSON that does not have the shape this library expects. */
 class MalformedResponseException(message: String) : IOException(message)
 

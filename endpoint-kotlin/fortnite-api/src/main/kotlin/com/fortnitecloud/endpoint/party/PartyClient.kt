@@ -92,6 +92,41 @@ class PartyClient(
     }
 
     /**
+     * Sends one PATCH with the party revision, the whole [config] and the meta
+     * updates in one body.
+     *
+     * The live switch uses this to write `Default:PartyMatchmakingInfo_j` and the
+     * party config together, so the party never carries one without the other.
+     */
+    fun patchPartyConfig(
+        partyId: String,
+        revision: Long,
+        config: JsonObject,
+        updates: Map<String, String>,
+    ) {
+        val url = joinUrl(
+            endpoints.partyBase,
+            "/party/api/v1/Fortnite/parties/${encodePathSegment(partyId)}",
+        )
+        caller.patch(url, partyBody(revision, updates, config))
+    }
+
+    /**
+     * Removes the account from the party, one time. HTTP 204 means success.
+     *
+     * This is a member leave. It is not a party delete: this library has no method
+     * that deletes a party, and the live switch never calls one.
+     */
+    fun leaveParty(partyId: String, accountId: String) {
+        val url = joinUrl(
+            endpoints.partyBase,
+            "/party/api/v1/Fortnite/parties/${encodePathSegment(partyId)}" +
+                "/members/${encodePathSegment(accountId)}",
+        )
+        caller.delete(url)
+    }
+
+    /**
      * Writes party meta for the party of [accountId].
      *
      * Reads the party first, then sends one PATCH. On `stale_revision` it reads the
@@ -131,12 +166,17 @@ class PartyClient(
         }
     }
 
-    private fun partyBody(revision: Long, updates: Map<String, String>): JsonObject {
+    private fun partyBody(
+        revision: Long,
+        updates: Map<String, String>,
+        config: JsonObject? = null,
+    ): JsonObject {
         val update = JsonObject()
         updates.forEach { (key, value) -> update.addProperty(key, value) }
         val meta = JsonObject().apply { add("update", update) }
         return JsonObject().apply {
             addProperty("revision", revision)
+            if (config != null) add("config", config)
             add("meta", meta)
         }
     }
