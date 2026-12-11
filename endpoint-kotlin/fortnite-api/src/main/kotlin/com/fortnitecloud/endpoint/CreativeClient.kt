@@ -8,7 +8,6 @@ import com.fortnitecloud.endpoint.http.ServiceCaller
 import com.fortnitecloud.endpoint.http.arrayOrNull
 import com.fortnitecloud.endpoint.http.booleanOrNull
 import com.fortnitecloud.endpoint.http.encodePathSegment
-import com.fortnitecloud.endpoint.http.joinUrl
 import com.fortnitecloud.endpoint.http.objectOrNull
 import com.fortnitecloud.endpoint.http.stringOrNull
 import com.google.gson.JsonObject
