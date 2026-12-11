@@ -94,15 +94,28 @@ object MatchmakingMeta {
         return island.stringOrNull("LinkId")
     }
 
+    /**
+     * The `timestamp` in a stored member value as epoch milliseconds, or null.
+     *
+     * The live switch adds one second to this value, so the client keeps our
+     * link instead of its own.
+     */
+    fun timestampMillisOf(storedValue: String?): Long? {
+        val text = storedJsonOf(storedValue)?.stringOrNull("timestamp") ?: return null
+        return runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()
+    }
+
     /** The match session id in a stored member value, or null when there is none. */
     fun sessionIdOf(storedValue: String?): String? {
         val island = islandOf(storedValue) ?: return null
         return island.objectOrNull("Session")?.stringOrNull("iD")
     }
 
-    private fun islandOf(storedValue: String?): JsonObject? {
+    private fun islandOf(storedValue: String?): JsonObject? =
+        storedJsonOf(storedValue)?.objectOrNull("islandSelection")?.objectOrNull("island")
+
+    private fun storedJsonOf(storedValue: String?): JsonObject? {
         if (storedValue.isNullOrBlank()) return null
-        val json = runCatching { JsonParser.parseString(storedValue).asJsonObject }.getOrNull() ?: return null
-        return json.objectOrNull("islandSelection")?.objectOrNull("island")
+        return runCatching { JsonParser.parseString(storedValue).asJsonObject }.getOrNull()
     }
 }
