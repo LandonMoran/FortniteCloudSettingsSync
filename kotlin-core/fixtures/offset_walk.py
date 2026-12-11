@@ -3,8 +3,8 @@
 `client_settings.py` reads every value but does not say where each one sits in the file. This
 module walks the same bytes with the reader's own primitives (`_Reader`, `_read_typename`,
 `_read_value`, `_read_header`, `NATIVE_STRUCTS`, `_enum_param`) and records, for every tagged
-property, the path, the type tag, the exact byte offset and length it starts and ends at, and a
-hash of its raw bytes.
+property, the path, the type tag, and the exact byte offset and length it starts and ends at.
+With `keep_raw=True` it also records a hash of the raw bytes and the raw bytes themselves.
 
 It does not change the reader. `check()` proves the walk follows the same path as `parse_save`:
 the same top-level properties in the same order, and the spans tile the file with no gap and no
@@ -24,9 +24,9 @@ def _entry(path, type_name, start, end, raw, keep_raw):
         "start": start,
         "end": end,
         "length": end - start,
-        "sha256": hashlib.sha256(raw).hexdigest(),
     }
     if keep_raw:
+        record["sha256"] = hashlib.sha256(raw).hexdigest()
         record["raw"] = raw.hex()
     return record
 
