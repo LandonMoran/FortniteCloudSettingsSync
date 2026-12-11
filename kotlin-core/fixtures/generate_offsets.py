@@ -10,6 +10,9 @@ It walks `built.sav` and `empty.sav` with `offset_walk.py`, checks each walk aga
 `kotlin-core/settings-core/src/test/resources/tables/`. The Kotlin test walks the same files with
 its own reader and compares the text byte for byte.
 
+It also wraps `built.sav` in the `ECFD` container and checks the walk is unchanged, because a file
+from the game or from cloud storage is the container, not a bare save.
+
 The real file is optional. Put it at `kotlin-core/fixtures/real/ClientSettingsXSX.Sav` (the folder
 is in `.gitignore`) and this script also writes `offsets_real.json.gz` and `hidden_real.json.gz`,
 which hold offsets and hashes only, never the account id or display name. Without the file those
@@ -20,7 +23,9 @@ from __future__ import annotations
 import gzip
 import json
 import pathlib
+import struct
 import sys
+import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "app/src/main/python"))
@@ -61,7 +66,20 @@ def hidden_records(data: bytes):
     ]
 
 
+def container(data: bytes) -> bytes:
+    """Wrap a bare save the way the game and cloud storage do: an ECFD header, then zlib."""
+    return struct.pack("<4sIII", cs.CLOUD_MAGIC, 0xF619, 1, len(data)) + zlib.compress(data, 9)
+
+
 def main() -> None:
+    # A file from the game is the container, so the container path must give the same walk.
+    bare = (RES / "built.sav").read_bytes()
+    wrapped = container(bare)
+    offset_walk.check(wrapped)
+    if offset_walk.walk_records(wrapped) != offset_walk.walk_records(bare):
+        raise AssertionError("the walk of the container differs from the walk of the bare save")
+    if len(offset_walk.walk_records(wrapped)) != 173:
+        raise AssertionError("the container walk does not have 173 entries")
     for name in ("built", "empty"):
         data = (RES / (name + ".sav")).read_bytes()
         offset_walk.check(data)
