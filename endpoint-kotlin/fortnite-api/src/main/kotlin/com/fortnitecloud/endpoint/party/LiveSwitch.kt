@@ -13,10 +13,42 @@ import java.time.Duration
 import java.time.Instant
 
 /**
+ * One read of the member meta during a switch.
+ *
+ * [attempt] is 0 for the read after the member leave, and 1 to
+ * [LiveSwitch.MAX_RETRIES] for the reads after a retry write.
+ *
+ * [seenTimestampMillis] is the `timestamp` the read found in the member meta,
+ * in epoch milliseconds. [writtenTimestampMillis] is the `timestamp` this
+ * attempt wrote back, in epoch milliseconds. Both are null when there was
+ * nothing to read or write.
+ */
+class LiveSwitchAttempt internal constructor(
+    /** 0 for the read after the leave, then 1, 2 and 3 for the retries. */
+    val attempt: Int,
+    /** The member link this read found, or null. */
+    val memberLinkId: String?,
+    /** The `timestamp` this read found, in epoch milliseconds, or null. */
+    val seenTimestampMillis: Long?,
+    /** The `timestamp` this attempt wrote back, in epoch milliseconds, or null. */
+    val writtenTimestampMillis: Long?,
+    /** True when this read found the link that was written. */
+    val held: Boolean,
+) {
+    override fun toString(): String =
+        "LiveSwitchAttempt(attempt=$attempt, held=$held, memberLinkId=$memberLinkId, " +
+            "seenTimestampMillis=$seenTimestampMillis, " +
+            "writtenTimestampMillis=$writtenTimestampMillis)"
+}
+
+/**
  * The outcome of [LiveSwitch.switchTo].
  *
  * [survived] is the answer to the question that matters: after the party came
  * back, did the member still carry the island link that was written?
+ *
+ * [attempts] holds every read, with the timestamp it saw and the timestamp it
+ * wrote back, in epoch milliseconds. A caller can print [message] as it is.
  */
 class LiveSwitchResult internal constructor(
     /** The party the account was in before the switch. */
@@ -25,16 +57,38 @@ class LiveSwitchResult internal constructor(
     val linkCode: String,
     /** The matchmaking id of this selection. */
     val matchmakingId: String,
-    /** The link the member carries after the party came back, or null. */
+    /** The link the member carries after the switch, or null. */
     val memberLinkId: String?,
-    /** How many reads of the party were needed before it came back. */
+    /** How many times the party list was read. */
     val checks: Int,
+    /** How many retry writes were sent. At most [LiveSwitch.MAX_RETRIES]. */
+    val retries: Int,
+    /** Every read, in order. */
+    val attempts: List<LiveSwitchAttempt>,
 ) {
     /** True when the member link after the party came back is [linkCode]. */
     val survived: Boolean get() = memberLinkId != null && memberLinkId == linkCode
 
+    /** Every timestamp read from the member meta, in epoch milliseconds, in order. */
+    val seenTimestampsMillis: List<Long> get() = attempts.mapNotNull { it.seenTimestampMillis }
+
+    /** Every timestamp written to the member meta, in epoch milliseconds, in order. */
+    val writtenTimestampsMillis: List<Long> get() = attempts.mapNotNull { it.writtenTimestampMillis }
+
+    /** A plain sentence for the caller. */
+    val message: String
+        get() = when {
+            survived -> "The link survived. The next match uses that island."
+            retries > 0 ->
+                "The client kept its own value after $retries retries. " +
+                    "The member link is ${memberLinkId ?: "not set"}."
+            else ->
+                "The client kept its own value. The member link is ${memberLinkId ?: "not set"}."
+        }
+
     override fun toString(): String =
-        "LiveSwitchResult(partyId=$partyId, survived=$survived, checks=$checks)"
+        "LiveSwitchResult(partyId=$partyId, survived=$survived, checks=$checks, " +
+            "retries=$retries, attempts=$attempts)"
 }
 
 /**
@@ -49,6 +103,10 @@ class LiveSwitchResult internal constructor(
  *    /party/api/v1/Fortnite/parties/{partyId}/members/{accountId}`. The client
  *    joins a new party and reads the member meta back.
  * 4. Poll the party list until the party returns, then check the member link.
+ * 5. If the client wrote its own link, read the `timestamp` the client wrote,
+ *    write our link again with `timestamp` one second later, and poll again.
+ *    At most [MAX_RETRIES] times. The client keeps its own value when its
+ *    timestamp is newer, so one second ahead holds the value.
  *
  * The tool refuses, and writes nothing, when the party has more than one member
  * (a live switch would change the island for everyone), and when the account is
@@ -84,13 +142,15 @@ class LiveSwitch(
         requireInLobby(party, member)
 
         val matchmakingId = MatchmakingMeta.newMatchmakingId(random)
-        val timestamp = MatchmakingMeta.timestamp(Instant.now(clock))
+        val firstTimestampMillis = clock.millis()
+        val firstTimestamp = MatchmakingMeta.timestamp(Instant.ofEpochMilli(firstTimestampMillis))
 
         writeMember(
             accountId = accountId,
             party = party,
             updates = mapOf(
-                MatchmakingMeta.MEMBER_KEY to MatchmakingMeta.memberInfo(code, matchmakingId, timestamp),
+                MatchmakingMeta.MEMBER_KEY to
+                    MatchmakingMeta.memberInfo(code, matchmakingId, firstTimestamp),
             ),
         )
         writeParty(
@@ -102,25 +162,75 @@ class LiveSwitch(
         EpicLog.info("Leaving party ${party.id} once so the client reads the new member meta.")
         parties.leaveParty(party.id, member.accountId)
 
-        val (returned, checks) = awaitParty(accountId)
-            ?: throw LiveSwitchTimeoutException(
-                "The party did not come back within ${pollTimeout.seconds} seconds. " +
-                    "Fortnite may be offline. The member meta write is saved.",
+        var (current, checks) = awaitParty(accountId)
+            ?: throw timeout()
+        var stored = memberValue(current, accountId)
+        var link = MatchmakingMeta.linkIdOf(stored)
+        var writtenMillis = firstTimestampMillis
+        val attempts = mutableListOf(
+            LiveSwitchAttempt(
+                attempt = 0,
+                memberLinkId = link,
+                seenTimestampMillis = MatchmakingMeta.timestampMillisOf(stored),
+                writtenTimestampMillis = firstTimestampMillis,
+                held = link == code,
+            ),
+        )
+        var retries = 0
+
+        while (link != code && retries < MAX_RETRIES) {
+            retries += 1
+            val seenMillis = MatchmakingMeta.timestampMillisOf(stored)
+            val retryMillis = (seenMillis ?: writtenMillis) + 1_000L
+            val retryTimestamp = MatchmakingMeta.timestamp(Instant.ofEpochMilli(retryMillis))
+            EpicLog.info(
+                "The member link is ${link ?: "not set"} at ${seenMillis ?: "no"} ms. " +
+                    "Retry $retries of $MAX_RETRIES writes the link at $retryMillis ms.",
             )
 
-        val survivor = returned.member(accountId)
-        val survivedLink = MatchmakingMeta.linkIdOf(survivor?.meta?.stringOrNull(MatchmakingMeta.MEMBER_KEY))
+            writeMember(
+                accountId = accountId,
+                party = current,
+                updates = mapOf(
+                    MatchmakingMeta.MEMBER_KEY to
+                        MatchmakingMeta.memberInfo(code, matchmakingId, retryTimestamp),
+                ),
+            )
+            writtenMillis = retryMillis
+
+            val poll = awaitParty(accountId) ?: throw timeout(retries)
+            checks += poll.second
+            current = poll.first
+            stored = memberValue(current, accountId)
+            link = MatchmakingMeta.linkIdOf(stored)
+            attempts += LiveSwitchAttempt(
+                attempt = retries,
+                memberLinkId = link,
+                seenTimestampMillis = MatchmakingMeta.timestampMillisOf(stored),
+                writtenTimestampMillis = retryMillis,
+                held = link == code,
+            )
+        }
+
         EpicLog.info(
-            "The party came back as ${returned.id} after $checks checks. " +
-                "The member link is ${survivedLink ?: "not set"}.",
+            "The party came back as ${current.id} after $checks checks. " +
+                "The member link is ${link ?: "not set"}. Retries: $retries.",
         )
+        if (link != code) {
+            EpicLog.warn(
+                "The client kept its own value after $retries retries. " +
+                    "The timestamps seen were ${attempts.map { it.seenTimestampMillis }} ms.",
+            )
+        }
 
         return LiveSwitchResult(
             partyId = party.id,
             linkCode = code,
             matchmakingId = matchmakingId,
-            memberLinkId = survivedLink,
+            memberLinkId = link,
             checks = checks,
+            retries = retries,
+            attempts = attempts,
         )
     }
 
@@ -161,6 +271,10 @@ class LiveSwitch(
             )
         }
     }
+
+    /** The stored member matchmaking value of [accountId] in [party], or null. */
+    private fun memberValue(party: Party, accountId: String): String? =
+        party.member(accountId)?.meta?.stringOrNull(MatchmakingMeta.MEMBER_KEY)
 
     /** Writes the member meta with the member revision, and retries one time on a stale one. */
     private fun writeMember(accountId: String, party: Party, updates: Map<String, String>) {
@@ -203,9 +317,20 @@ class LiveSwitch(
         }
     }
 
-    private companion object {
-        const val PARTY_STATE_KEY = "Default:PartyState_s"
-        const val JOINED_IN_PROGRESS_KEY = "Default:PartyIsJoinedInProgress_b"
-        const val LOBBY_STATE = "BattleRoyaleView"
+    /** The report for a party that does not come back. */
+    private fun timeout(retry: Int? = null): LiveSwitchTimeoutException =
+        LiveSwitchTimeoutException(
+            "The party did not come back within ${pollTimeout.seconds} seconds" +
+                (if (retry == null) "" else " after retry $retry") +
+                ". Fortnite may be offline. The member meta write is saved.",
+        )
+
+    companion object {
+        /** How many times the member meta is written again after the client overwrites it. */
+        const val MAX_RETRIES = 3
+
+        private const val PARTY_STATE_KEY = "Default:PartyState_s"
+        private const val JOINED_IN_PROGRESS_KEY = "Default:PartyIsJoinedInProgress_b"
+        private const val LOBBY_STATE = "BattleRoyaleView"
     }
 }

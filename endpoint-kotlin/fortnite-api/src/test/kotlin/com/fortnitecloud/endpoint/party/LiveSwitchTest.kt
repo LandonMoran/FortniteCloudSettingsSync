@@ -222,21 +222,58 @@ class LiveSwitchTest {
     @Test
     fun `a link that does not survive is reported without a throw`() {
         server.on("GET", USER_PATH, MockResponse(200, partyJson(revision = 3)))
-        server.on("PATCH", MEMBER_PATH, MockResponse(204))
+        server.on("PATCH", MEMBER_PATH, *Array(4) { MockResponse(204) })
         server.on("PATCH", PARTY_PATH, MockResponse(204))
         server.on("DELETE", LEAVE_PATH, MockResponse(204))
         server.on(
             "GET",
             USER_PATH,
             MockResponse(200, EMPTY_PARTY),
+            *Array(4) { index ->
+                MockResponse(
+                    200,
+                    partyJson(
+                        revision = 1,
+                        memberRevision = 5,
+                        memberMatchmaking = MatchmakingMeta.memberInfo(
+                            "playlist_hypewhale",
+                            "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+                            "2026-12-11T05:41:0$index.000Z",
+                        ),
+                    ),
+                )
+            },
+        )
+
+        val result = live.switchTo("me", CODE)
+
+        assertFalse(result.survived)
+        assertEquals("playlist_hypewhale", result.memberLinkId)
+        assertEquals(3, result.retries)
+    }
+
+    @Test
+    fun `a lost race is retried with the client timestamp plus one second and then holds`() {
+        val clientTimestamp = "2026-12-11T05:41:00.123Z"
+        val clientMillis = Instant.parse(clientTimestamp).toEpochMilli()
+        server.on("GET", USER_PATH, MockResponse(200, partyJson(revision = 3)))
+        server.on("PATCH", MEMBER_PATH, MockResponse(204), MockResponse(204))
+        server.on("PATCH", PARTY_PATH, MockResponse(204))
+        server.on("DELETE", LEAVE_PATH, MockResponse(204))
+        server.on(
+            "GET",
+            USER_PATH,
+            MockResponse(200, EMPTY_PARTY),
+            MockResponse(200, clientParty(clientTimestamp, memberRevision = 5)),
             MockResponse(
                 200,
                 partyJson(
-                    revision = 1,
+                    revision = 2,
+                    memberRevision = 6,
                     memberMatchmaking = MatchmakingMeta.memberInfo(
-                        "playlist_hypewhale",
-                        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-                        "2026-12-11T05:41:00.000Z",
+                        CODE,
+                        "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+                        "2026-12-11T05:41:01.123Z",
                     ),
                 ),
             ),
@@ -244,8 +281,75 @@ class LiveSwitchTest {
 
         val result = live.switchTo("me", CODE)
 
+        assertTrue(result.survived)
+        assertEquals(1, result.retries)
+        assertEquals(3, result.checks)
+        assertEquals(2, result.attempts.size)
+        assertFalse(result.attempts[0].held)
+        assertTrue(result.attempts[1].held)
+        assertEquals(clientMillis, result.attempts[0].seenTimestampMillis)
+        assertEquals(clock.millis(), result.attempts[0].writtenTimestampMillis)
+        assertEquals(clientMillis + 1_000L, result.attempts[1].writtenTimestampMillis)
+
+        val patches = server.requestsTo("PATCH", MEMBER_PATH)
+        assertEquals(2, patches.size)
+        assertEquals(5L, revisionOf(patches[1].body))
+        assertEquals("2026-12-11T05:41:01.123Z", timestampOf(patches[1].body))
+        assertEquals(1, server.requests.filter { it.method == "DELETE" }.size)
+    }
+
+    @Test
+    fun `three failed retries stop and report that the client kept its own value`() {
+        val reads = listOf(
+            "2026-12-11T05:41:00.100Z",
+            "2026-12-11T05:41:01.200Z",
+            "2026-12-11T05:41:02.300Z",
+            "2026-12-11T05:41:03.400Z",
+        )
+        server.on("GET", USER_PATH, MockResponse(200, partyJson(revision = 3)))
+        server.on("PATCH", MEMBER_PATH, *Array(4) { MockResponse(204) })
+        server.on("PATCH", PARTY_PATH, MockResponse(204))
+        server.on("DELETE", LEAVE_PATH, MockResponse(204))
+        server.on(
+            "GET",
+            USER_PATH,
+            MockResponse(200, EMPTY_PARTY),
+            *reads.map { timestamp -> MockResponse(200, clientParty(timestamp)) }.toTypedArray(),
+        )
+
+        val result = live.switchTo("me", CODE)
+
         assertFalse(result.survived)
-        assertEquals("playlist_hypewhale", result.memberLinkId)
+        assertEquals(3, result.retries)
+        assertEquals(4, result.attempts.size)
+        assertEquals(4, server.requestsTo("PATCH", MEMBER_PATH).size)
+        assertEquals(5, result.checks)
+        assertEquals(reads.map { Instant.parse(it).toEpochMilli() }, result.seenTimestampsMillis)
+        assertTrue(result.message.contains("The client kept its own value"))
+        assertEquals(
+            listOf(
+                "2026-12-11T05:41:01.100Z",
+                "2026-12-11T05:41:02.200Z",
+                "2026-12-11T05:41:03.300Z",
+            ),
+            server.requestsTo("PATCH", MEMBER_PATH).drop(1).map { timestampOf(it.body) },
+        )
+        assertEquals(1, server.requests.filter { it.method == "DELETE" }.size)
+    }
+
+    @Test
+    fun `the first poll that holds the value is not retried`() {
+        scriptHappyPath()
+
+        val result = live.switchTo("me", CODE)
+
+        assertTrue(result.survived)
+        assertEquals(0, result.retries)
+        assertEquals(1, result.attempts.size)
+        assertTrue(result.attempts.single().held)
+        assertEquals(1, server.requestsTo("PATCH", MEMBER_PATH).size)
+        assertEquals(clock.millis(), result.attempts.single().writtenTimestampMillis)
+        assertEquals(clock.millis(), result.seenTimestampsMillis.single())
     }
 
     @Test
@@ -325,6 +429,26 @@ class LiveSwitchTest {
 
     private fun revisionOf(body: String): Long =
         JsonParser.parseString(body).asJsonObject["revision"].asLong
+
+    private fun timestampOf(body: String): String {
+        val update = JsonParser.parseString(body).asJsonObject["update"].asJsonObject
+        val value = update[MatchmakingMeta.MEMBER_KEY].asString
+        return JsonParser.parseString(value).asJsonObject["timestamp"].asString
+    }
+
+    private fun clientParty(
+        timestamp: String,
+        revision: Long = 1,
+        memberRevision: Long = 5,
+    ): String = partyJson(
+        revision = revision,
+        memberRevision = memberRevision,
+        memberMatchmaking = MatchmakingMeta.memberInfo(
+            "playlist_hypewhale",
+            "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            timestamp,
+        ),
+    )
 
     private fun partyJson(
         revision: Long,
