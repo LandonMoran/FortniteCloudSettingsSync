@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fortnitecloudsync.data.AppBackend
 import com.fortnitecloudsync.ui.FilesScreen
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
@@ -28,6 +29,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // The settings catalogue reads two JSON files from a folder, so copy them out of the APK's
+        // assets once and point the catalogue at the copy.
+        AppBackend.prepare(this)
 
         setContent {
             FortniteCloudTheme {

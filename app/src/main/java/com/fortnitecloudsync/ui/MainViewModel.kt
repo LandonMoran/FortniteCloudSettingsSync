@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.fortnitecloudsync.data.AppBackend
 import com.fortnitecloudsync.data.AuthRepository
 import com.fortnitecloudsync.data.CloudStorageRepository
 import com.fortnitecloudsync.data.DownloadSaver
@@ -13,7 +14,6 @@ import com.fortnitecloudsync.data.model.CloudFile
 import com.fortnitecloudsync.data.model.FortniteSetting
 import com.fortnitecloudsync.data.model.SettingsGroup
 import com.fortnitecloudsync.data.model.SettingsTab
-import com.fortnitecloudsync.data.python.PythonBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,8 +29,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-// The token request is one blocking call into Python, so the app runs it on its own
-// thread and waits at most this long. Epic normally answers in under a second.
+// The token request is one blocking call, so the app runs it on its own thread and waits
+// at most this long. Epic normally answers in under a second.
 private const val EXCHANGE_LIMIT_MS = 30_000L
 
 /** How the token request ended: its result, and the steps it reported before it ended. */
@@ -84,7 +84,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 authRepository.extractCode(input)
             } catch (e: Exception) {
                 log("❌ Authentication backend error: ${e.message ?: "unknown error"}")
-                log("The embedded Python backend failed to run. Try reinstalling the app.")
+                log("The app settings reader failed to start. Try reinstalling the app.")
                 return@launchWithLoading
             }
             if (code.isNullOrBlank()) {
@@ -97,9 +97,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 "(${code.length} characters)")
             log("🔄 Authenticating with Epic Games...")
 
-            // The exchange is one blocking Python call, and a coroutine timeout cannot
-            // stop a blocked call. Give it its own thread and a hard limit, so the screen
-            // always gets an answer instead of waiting on a request that never returns.
+            // The exchange is one blocking call, and a coroutine timeout cannot stop a
+            // blocked call. Give it its own thread and a hard limit, so the screen always
+            // gets an answer instead of waiting on a request that never returns.
             val startedAt = System.currentTimeMillis()
             val exchange = withContext(Dispatchers.IO) { exchangeOnOwnThread(code) }
             val seconds = "%.1f".format((System.currentTimeMillis() - startedAt) / 1000.0)
@@ -144,11 +144,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Runs the blocking token request on its own thread, and waits at most [EXCHANGE_LIMIT_MS].
      * The request writes its steps to a file, which this reads while the request runs; a
-     * second call into Python would block too. A null result means it did not answer in time. */
+     * second call into the request would block too. A null result means it did not answer in
+     * time. */
     private fun exchangeOnOwnThread(code: String): ExchangeAnswer {
         val answer = AtomicReference<Result<String>?>(null)
         val done = CountDownLatch(1)
-        runCatching { PythonBackend.setSignInTracePath(traceFile.absolutePath) }
+        runCatching { AppBackend.setSignInTracePath(traceFile.absolutePath) }
         val worker = Thread({
             try {
                 answer.set(authRepository.exchangeCodeNow(code))
@@ -189,11 +190,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // the transition must never depend on the backend call below.
         closeSettingsEditor()
         _state.value = AppState()
-        // Guard the backend session-clear. Every other call into the embedded
-        // Python bridge is wrapped in error handling; logout was the lone
-        // exception, so any throwable from clearSession() propagated uncaught on
-        // the main thread and crashed the entire app. The session is already
-        // gone from the UI's perspective, so a cleanup failure is non-fatal.
+        // Guard the backend session-clear. Every other call into the backend is wrapped
+        // in error handling; logout was the lone exception, so any throwable from
+        // clearSession() propagated uncaught on the main thread and crashed the entire
+        // app. The session is already gone from the UI's perspective, so a cleanup
+        // failure is non-fatal.
         runCatching { authRepository.clearSession() }
             .onFailure { e -> log("⚠️ Backend logout cleanup failed: ${e.message}") }
         log("Logged out. Please login again.")
@@ -397,7 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val size = cloudRepository.formatSize(bytes.size.toLong())
             val result = try {
-                withContext(Dispatchers.IO) { PythonBackend.openFortniteSettings(bytes) }
+                withContext(Dispatchers.IO) { AppBackend.openFortniteSettings(bytes) }
             } catch (e: Exception) {
                 log("❌ Settings backend error: ${e.message ?: "unknown error"}")
                 return@launchWithLoading
@@ -423,7 +424,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun applySetting(settingId: String, value: String) {
         launchWithLoading {
             val delta = try {
-                withContext(Dispatchers.IO) { PythonBackend.applyFortniteSetting(settingId, value) }
+                withContext(Dispatchers.IO) { AppBackend.applyFortniteSetting(settingId, value) }
             } catch (e: Exception) {
                 log("❌ Could not change that setting: ${e.message ?: "unknown error"}")
                 return@launchWithLoading
@@ -474,7 +475,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun discardSettings() {
         launchWithLoading {
             val result = try {
-                withContext(Dispatchers.IO) { PythonBackend.discardFortniteSettings() }
+                withContext(Dispatchers.IO) { AppBackend.discardFortniteSettings() }
             } catch (e: Exception) {
                 log("❌ Could not discard your changes: ${e.message ?: "unknown error"}")
                 return@launchWithLoading
@@ -494,7 +495,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeSettingsEditor() {
         if (_state.value.settingsLoaded) {
-            runCatching { PythonBackend.closeFortniteSettings() }
+            runCatching { AppBackend.closeFortniteSettings() }
                 .onFailure { e -> log("⚠️ Could not close the settings editor: ${e.message}") }
         }
         baseSettingsBytes = null
@@ -523,7 +524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .onFailure { e -> log("⚠️ Could not write the backup: ${e.message}") }
             }
             val bytes = try {
-                withContext(Dispatchers.IO) { PythonBackend.buildFortniteSettingsFile() }
+                withContext(Dispatchers.IO) { AppBackend.buildFortniteSettingsFile() }
             } catch (e: Exception) {
                 log("❌ Could not build the settings file: ${e.message ?: "unknown error"}")
                 return@launchWithLoading

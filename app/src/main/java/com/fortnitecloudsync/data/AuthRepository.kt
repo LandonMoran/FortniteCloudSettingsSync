@@ -1,10 +1,9 @@
 package com.fortnitecloudsync.data
 
-import com.fortnitecloudsync.data.python.PythonBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Authentication repository backed by the embedded Python module.
+// Authentication repository backed by the epic-auth module.
 class AuthRepository {
 
     var accessToken: String? = null
@@ -18,24 +17,24 @@ class AuthRepository {
         get() = accessToken != null && accountId != null
 
     fun clearSession() {
-        PythonBackend.clearSession()
+        AppBackend.clearSession()
         accessToken = null
         accountId = null
         refreshToken = null
     }
 
-    fun getAuthorizationUrl(): String = PythonBackend.getAuthorizationUrl()
+    fun getAuthorizationUrl(): String = AppBackend.getAuthorizationUrl()
 
     suspend fun extractCode(input: String): String? = withContext(Dispatchers.Default) {
-        PythonBackend.extractCodeFromInput(input)
+        AppBackend.extractCodeFromInput(input)
     }
 
-    // The token request is one blocking call into Python: it returns when Epic answers,
-    // and not at all when the connection stalls. Callers run it on their own thread and
-    // give it a time limit, because a coroutine timeout cannot stop a blocked call.
+    // The token request is one blocking call: it returns when Epic answers, and not at all
+    // when the connection stalls. Callers run it on their own thread and give it a time
+    // limit, because a coroutine timeout cannot stop a blocked call.
     fun exchangeCodeNow(code: String): Result<String> {
         return try {
-            val result = PythonBackend.exchangeCodeLogin(code)
+            val result = AppBackend.exchangeCodeLogin(code)
 
             if (result.success && result.accessToken != null && result.accountId != null) {
                 accessToken = result.accessToken
@@ -53,7 +52,7 @@ class AuthRepository {
 
     suspend fun verifyToken(): Boolean = withContext(Dispatchers.IO) {
         try {
-            accessToken != null && PythonBackend.verifyToken()
+            accessToken != null && AppBackend.verifyToken()
         } catch (_: Exception) {
             false
         }

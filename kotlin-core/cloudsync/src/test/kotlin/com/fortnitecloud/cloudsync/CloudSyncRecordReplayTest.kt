@@ -9,6 +9,7 @@
  */
 package com.fortnitecloud.cloudsync
 
+import com.fortnitecloud.epic.PYTHON_REQUESTS_USER_AGENT
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

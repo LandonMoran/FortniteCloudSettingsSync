@@ -3,6 +3,8 @@ plugins {
 }
 
 dependencies {
+    // The one place that sets the `requests` User-Agent lives in epic-auth.
+    implementation(project(":epic-auth"))
     // Parses the cloud-storage and token responses, and keeps their key order.
     implementation("com.google.code.gson:gson:2.11.0")
     testImplementation(platform("org.junit:junit-bom:5.10.3"))

@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("com.chaquo.python")
 }
 
 android {
@@ -17,9 +16,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The app has one language and no translated resources.
         resourceConfigurations += listOf("en")
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -58,10 +54,9 @@ android {
 
     buildTypes {
         release {
-            // R8 code shrinking/obfuscation + resource shrinking compress the
-            // Kotlin/Compose code (the embedded Python runtime is unaffected).
-            // Verified on-device in 1.0.1-beta1; keep rules live in
-            // proguard-rules.pro.
+            // R8 code shrinking, obfuscation and resource shrinking compress the
+            // Kotlin/Compose code. Verified on-device in 1.0.1-beta1; keep rules
+            // live in proguard-rules.pro.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -80,11 +75,11 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions {
-        jvmTarget = "1.8"
+        jvmTarget = "17"
     }
     buildFeatures {
         compose = true
@@ -95,23 +90,6 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-        // Native libraries are stored uncompressed in the APK by default. The
-        // embedded Python runtime is 12 MB of them, and compressing them makes
-        // the download about 8 MB smaller. Android then extracts them once, at
-        // install time, which is the old default and works on every version we
-        // support.
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
-}
-
-chaquopy {
-    defaultConfig {
-        version = "3.12"
-        pip {
-            install("-r", "src/main/python/requirements.txt")
         }
     }
 }
@@ -138,6 +116,11 @@ dependencies {
 
     // Browser for OAuth login
     implementation("androidx.browser:browser:1.8.0")
+
+    // The Kotlin port: the game's own settings, Epic sign-in and cloud storage. No Python.
+    implementation(project(":settings-core"))
+    implementation(project(":epic-auth"))
+    implementation(project(":cloudsync"))
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

@@ -12,6 +12,8 @@
  */
 package com.fortnitecloud.cloudsync
 
+import com.fortnitecloud.epic.PYTHON_REQUESTS_USER_AGENT
+
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -34,8 +36,7 @@ import javax.net.ssl.SSLSocketFactory
 const val CONNECT_TIMEOUT_MILLIS: Int = 5_000
 const val READ_TIMEOUT_MILLIS: Int = 10_000
 
-/** `requests.__version__` at the time the fixtures were recorded. */
-const val PYTHON_REQUESTS_USER_AGENT: String = "python-requests/2.34.2"
+// The User-Agent is epic-auth's PYTHON_REQUESTS_USER_AGENT: one place for the whole port.
 
 class CloudHttpResponse(
     val status: Int,
