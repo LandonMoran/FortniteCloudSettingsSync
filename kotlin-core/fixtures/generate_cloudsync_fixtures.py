@@ -35,7 +35,7 @@ import requests  # noqa: E402
 
 import fortnite_cloud_sync_backend as backend  # noqa: E402
 
-OUTPUT = REPO / "kotlin-core" / "cloudsync" / "src" / "test" / "resources" / "cloudsync" / "recordings.json"
+OUTPUT = REPO / "kotlin-core" / "cloudsync" / "src" / "test" / "resources" / "cloudsync" / "recordings.json.gz.b64"
 UPLOAD_BYTES = b"GAME-SETTINGS-BYTES\x00\x01"
 PORT_RE_BYTES = re.compile(rb"127\.0\.0\.1:\d+")
 PORT_RE_TEXT = re.compile(r"127\.0\.0\.1:\d+")
@@ -479,17 +479,24 @@ def main() -> None:
         sizes.append({"bytes": count, "text": backend.format_size(count)})
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(json.dumps({
+    payload = json.dumps({
         "python": sys.version.split()[0],
         "requests": requests.__version__,
         "user_agent": requests.utils.default_headers()["User-Agent"],
         "sizes": sizes,
         "cases": cases,
-    }, separators=(",", ":")) + "\n", encoding="utf-8")
+    }, separators=(",", ":")).encode("utf-8")
+    # The fixture is mostly repeated request heads, so it is gzipped to keep the repository
+    # small, then written as base64 text so it stays a reviewable text file. mtime=0 makes the
+    # bytes reproducible. The Kotlin test base64-decodes it and opens it with GZIPInputStream.
+    OUTPUT.write_text(
+        base64.encodebytes(gzip.compress(payload, 9, mtime=0)).decode("ascii"),
+        encoding="ascii",
+    )
 
     request_count = sum(len(case["requests"]) for case in cases)
-    print("wrote %d cases with %d recorded requests to %s" % (
-        len(cases), request_count, OUTPUT.relative_to(REPO)))
+    print("wrote %d cases with %d recorded requests to %s (%d bytes)" % (
+        len(cases), request_count, OUTPUT.relative_to(REPO), OUTPUT.stat().st_size))
 
 
 if __name__ == "__main__":
