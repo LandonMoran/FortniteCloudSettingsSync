@@ -53,7 +53,8 @@ text in an error message becomes `[redacted]`.
 | command | what it does | one example of what it says |
 | --- | --- | --- |
 | `mode list` | says every mode it can set, one per line | "Mash Squads Legacy is unverified, because we have not run it yet." |
-| `mode set zero build solo` | sets Zero Build solo | "Fortnite will open in Zero Build solo next time you launch it." |
+| `mode set zero build solo` | sets Zero Build solo for the next launch | "Fortnite will open in Zero Build solo next time you launch it." |
+| `mode live zero build solo` | changes the lobby now, solo only | "Fortnite is now on Zero Build solo." |
 | `mode status` | says what is set now | "Nothing is set, so Fortnite will open the usual way." |
 | `mode clear` | goes back to plain Battle Royale | "Plain Battle Royale is set, so Fortnite will open in plain Battle Royale next time you launch it." |
 
@@ -65,6 +66,51 @@ network. It also works while Fortnite is running and the tokens are dead.
 
 A name can be a full mode name or an alias: `zero build`, `br`, `hype`,
 `respawn alt`. The exact link code works too. Names are not case sensitive.
+
+## `mode live`: change the lobby now
+
+`mode set` changes the next launch. `mode live` changes the lobby that is open
+now. It works in a solo party only.
+
+It refuses before it writes anything when:
+
+* the party has more than one member:
+  `You are not alone in your party, so I will not do this.`
+  A removal would drop you from a friend's party.
+* the party is in a match or in matchmaking, when the party object shows it.
+
+It never deletes the party. It removes only his own membership, once.
+
+The order is: member meta, party meta with his exact config, one removal. Then
+it polls the party until the client comes back.
+
+The client writes its own member meta when it rejoins. It keeps our link only
+when our timestamp is **one second ahead** of the timestamp the client wrote.
+So `mode live` reads the client's timestamp, writes ours one second later, and
+polls again. It tries three times at most, then it says plainly that the client
+took its own value back:
+
+> Fortnite took its own mode back after three tries. That did not work; your lobby kept its own mode.
+
+Every timestamp and every attempt goes to `.session/live.log` (or
+`MODE_LAUNCH_LOG`), so the race can be read afterwards. A timestamp is written
+both as ISO text and as milliseconds. The file never holds a token.
+
+The mode name is resolved by the same code as `mode set`. A raw playlist code
+works too. The live switch writes the `island` link of a mode, because that is
+the link the lobby holds. When a mode has no `island`, its `code` is used;
+Zero Build solo uses `playlist_nobuildbr_solo` for live and
+`playlist_blastberrynobuildsolo` for the next launch.
+
+The party routes are:
+
+* `GET /party/api/v1/Fortnite/user/{accountId}`: the parties for this account.
+* `PATCH /party/api/v1/Fortnite/parties/{partyId}/members/{accountId}/meta`:
+the member meta, with `Default:MatchmakingInfo_j`.
+* `PATCH /party/api/v1/Fortnite/parties/{partyId}`: the party meta with his
+  exact `config` and `Default:PartyMatchmakingInfo_j`.
+* `DELETE /party/api/v1/Fortnite/parties/{partyId}/members/{accountId}`: his
+  own membership, once.
 
 ## The exact routes
 
@@ -129,9 +175,9 @@ is not seen. The owner must do the first live run. Until then, only the fake
 server proves the code paths.
 
 `modes.json` holds this list. Each entry has `name`, `code`, `status`
-(`confirmed` or `unverified`), `aliases` and a short `note`. Add a mode by
-copying one entry. A name that is not in the file cannot be set, so no guess
-reaches Epic.
+(`confirmed` or `unverified`), `aliases`, an optional `island` and a short
+`note`. Add a mode by copying one entry. A name that is not in the file cannot
+be set, so no guess reaches Epic.
 
 ## One worked example
 
@@ -195,6 +241,11 @@ That is one command. The suite uses a local fake server only. It covers:
   Links service rejects with 404, and a code of the wrong type.
 * `clear`: queued and notified, and the code it pushes.
 * `status`: nothing set, a known mode, and a code that is not in the list.
+* `live`: the success path in the three-write order, one removal only, a party
+  of two refused with the exact sentence, matchmaking and a match in progress
+  refused, a failed removal, a stale revision retried, one second ahead of the
+  client's timestamp, three tries and then the plain "took its own mode back"
+  sentence, no client timestamp, no rejoin, and no token in the race log.
 * The session: mode 600, git-ignored, the `eg1` token request, one refresh,
   and no token in any output.
 * A socket guard: it records every address the suite looks up, and it refuses

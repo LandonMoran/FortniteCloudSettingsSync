@@ -5,6 +5,15 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Added
+- **`mode live`: change the Fortnite lobby now.** `mode set` still sets the
+  next launch; `mode live <name>` changes the lobby that is open, in a solo
+  party. It writes the member meta, the party meta with his exact config, and
+  removes his own membership once, then polls for the client to rejoin. The
+  client keeps our link only when our timestamp is one second ahead of the
+  timestamp it wrote, so the tool reads that timestamp, writes ours one second
+  later, and tries three times at most. It refuses a party of more than one
+  member, a match and matchmaking, and it never deletes the party. Every
+  timestamp and attempt goes to `.session/live.log`.
 - **Fortnite settings editor.** Open your account's `ClientSettings.Sav` from the
   file list and change single settings instead of only replacing the whole file.
   The settings use Fortnite's own tabs, sections and names, with the game's default
@@ -86,7 +95,7 @@ auth and cloud logic stays identical to the desktop script.
 - **In-app Epic Games sign-in** — log in inside the app with a built-in browser
   (supports Epic, Xbox, and 2FA); the authorization code is captured
   automatically, with no copy/paste. A manual paste flow remains as a fallback.
-- **Cloud file management** — list your Epic cloud storage files, with optional
+- **Cloud file management** — list the files in your Epic cloud storage, with optional
   filtering of restricted/platform files (Switch, UUID-named saves).
 - **Downloads** — a per-file download button (one tap grabs just that file) plus
   "Download All". Files are saved to the public **`Downloads/FortniteCloudSync/`**
