@@ -14,6 +14,9 @@ files, parses and writes each one with the Python module, and writes to
 * `expected_dump.txt` every top-level property, its type, flags and value, as Python read it
 * `expected_walk.txt` every leaf path `walk()` gives, in order
 
+The whole-file case keeps only the walk and the bytes: its walk file already lists every key and
+value, and its dump would be one very long line.
+
 The Kotlin test makes the same text from the same input and compares it. The text format is
 defined once here and mirrored in `Describe.kt` in the test sources.
 
@@ -360,11 +363,12 @@ def mutation_input_save() -> Save:
 
 # Writing the fixtures --------------------------------------------------------------------------
 
-def write_case(name: str, data: bytes, save: Save, ops=None, extra_files=None):
+def write_case(name: str, data: bytes, save: Save, ops=None, extra_files=None, dump=True):
     folder = RESOURCES / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "input.sav").write_bytes(data)
-    (folder / "expected_dump.txt").write_text(dump_text(save), encoding="utf-8")
+    if dump:
+        (folder / "expected_dump.txt").write_text(dump_text(save), encoding="utf-8")
     (folder / "expected_walk.txt").write_text(walk_text(save), encoding="utf-8")
     if ops is not None:
         (folder / "ops.txt").write_text("\n".join(ops) + "\n", encoding="utf-8")
@@ -390,7 +394,7 @@ def main():
     parsed = parse_file(data)
     assert parsed.wrapper == (CLOUD_TAG, CLOUD_VERSION)
     assert parsed.to_bytes() == data
-    write_case("whole", data, parsed.save)
+    write_case("whole", data, parsed.save, dump=False)
     (RESOURCES / "whole" / "expected.sav").write_bytes(parsed.to_bytes())
 
     for name, save in (("unknown_key", unknown_key_save()),
