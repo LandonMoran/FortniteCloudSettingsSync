@@ -69,6 +69,24 @@ def set_sentence(mode, status: str, saved: str = "") -> str:
                     "run mode status to check")
 
 
+def live_success_sentence(mode) -> str:
+    """Say that the lobby holds the new mode now."""
+    return sentence(f"Fortnite is now on {mode.name}")
+
+
+def live_failure_sentence() -> str:
+    """Say that the lobby kept its own mode."""
+    return sentence("That did not work; your lobby kept its own mode")
+
+
+def live_taken_back_sentence(tries: int) -> str:
+    """Say plainly that the client put its own value back."""
+    count = _count_word(tries)
+    return sentence(f"Fortnite took its own mode back after {count} "
+                    f"{'try' if tries == 1 else 'tries'}. That did not work; "
+                    "your lobby kept its own mode")
+
+
 def clear_sentence(status: str) -> str:
     """Say what plain Battle Royale will do after a clear."""
     if status == "notified":

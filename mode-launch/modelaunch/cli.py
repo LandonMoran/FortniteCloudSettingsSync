@@ -8,10 +8,12 @@ import sys
 from . import auth, modes, speak
 from .errors import ModeLaunchError, redact
 from .launch import Launcher
+from .live import run_live
 
 _HELP = {
     "list": "say every mode it can set",
     "set": "set the mode Fortnite opens next",
+    "live": "change the lobby now; solo party only",
     "status": "say the mode that is set",
     "clear": "go back to plain Battle Royale",
 }
@@ -29,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("list", help=_HELP["list"])
     choose = sub.add_parser("set", help=_HELP["set"])
     choose.add_argument("name", nargs="+", help="a mode name from mode list")
+    now = sub.add_parser("live", help=_HELP["live"])
+    now.add_argument("name", nargs="+", help="a mode name from mode list")
     sub.add_parser("status", help=_HELP["status"])
     sub.add_parser("clear", help=_HELP["clear"])
     return parser
@@ -47,6 +51,8 @@ def main(argv=None) -> int:
             return _list()
         if args.command == "set":
             return _set(" ".join(args.name))
+        if args.command == "live":
+            return _live(" ".join(args.name))
         if args.command == "status":
             return _status()
         return _clear()
@@ -83,6 +89,21 @@ def _set(name: str) -> int:
     done = launcher.set_mode(mode)
     print(speak.set_sentence(done["mode"], done["status"], done["saved"]))
     return 0
+
+
+def _live(name: str) -> int:
+    """Change the lobby now. Refusals and failures are spoken sentences."""
+    table = modes.load()
+    mode = modes.resolve(name, table)
+    launcher = Launcher()
+    if not launcher.has_session():
+        print(_LOGIN_HINT, file=sys.stderr)
+        return 2
+    done = run_live(launcher, mode)
+    print(done.spoken)
+    if not done.ok and done.log_path:
+        print(f"The race log is at {done.log_path}.", file=sys.stderr)
+    return done.exit_code
 
 
 def _status() -> int:
