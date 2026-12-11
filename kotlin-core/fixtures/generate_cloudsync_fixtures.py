@@ -5,8 +5,8 @@ Run it with a Python that has `requests` installed:
 
     /tmp/pyenv/bin/python kotlin-core/fixtures/generate_cloudsync_fixtures.py
 
-The script imports `app/src/main/python/fortnite_cloud_sync_backend.py`, points its base URLs
-at a raw TCP stub, and drives every public call the app uses: list, download, upload (new,
+The script imports `kotlin-core/fixtures/python-reference/fortnite_cloud_sync_backend.py`, points
+its base URLs at a raw TCP stub, and drives every public call the app uses: list, download, upload (new,
 replace, 401, 403, 409, a dropped connection and a cut-off body), delete, token exchange and
 verify. The stub stores the exact bytes of every request (request line, header order and
 values, body) and the exact bytes of every response it sends.
@@ -28,7 +28,7 @@ import sys
 import threading
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-PYTHON = REPO / "app" / "src" / "main" / "python"
+PYTHON = REPO / "kotlin-core" / "fixtures" / "python-reference"
 sys.path.insert(0, str(PYTHON))
 
 import requests  # noqa: E402
@@ -39,6 +39,9 @@ OUTPUT = REPO / "kotlin-core" / "cloudsync" / "src" / "test" / "resources" / "cl
 UPLOAD_BYTES = b"GAME-SETTINGS-BYTES\x00\x01"
 PORT_RE_BYTES = re.compile(rb"127\.0\.0\.1:\d+")
 PORT_RE_TEXT = re.compile(r"127\.0\.0\.1:\d+")
+# The gzip header in the recorded reply carries the time the recording was made. Pinning it makes
+# the regenerated fixture byte-identical to the committed one.
+RECORDED_AT = 1796997423
 
 
 def normalize_bytes(data: bytes) -> bytes:
@@ -271,7 +274,8 @@ def main() -> None:
     cases.append(run_case(
         "list_gzip",
         [{"kind": "respond", "raw": response(
-            body=gzip.compress(json_body([file_entry(ALLOWED_FILE)])),
+            # The timestamp stays fixed, so the recorded bytes are the same on every run.
+            body=gzip.compress(json_body([file_entry(ALLOWED_FILE)]), mtime=RECORDED_AT),
             extra_headers=("Content-Encoding: gzip",),
         )}],
         lambda: {"type": "json", "value": normalize_text(backend.list_files_json())},

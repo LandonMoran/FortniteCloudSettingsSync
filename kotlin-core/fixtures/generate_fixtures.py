@@ -5,7 +5,8 @@ Run this from anywhere:
 
     python3 kotlin-core/fixtures/generate_fixtures.py
 
-It imports `fa11y_settings.client_settings` from `app/src/main/python`, builds a set of settings
+It imports `fa11y_settings.client_settings` from `kotlin-core/fixtures/python-reference` (the
+app's Python code as it was before the Kotlin port), builds a set of settings
 files, parses and writes each one with the Python module, and writes to
 `kotlin-core/settings-core/src/test/resources/fixtures/<case>/`:
 
@@ -21,8 +22,9 @@ The Kotlin test makes the same text from the same input and compares it. The tex
 defined once here and mirrored in `Describe.kt` in the test sources.
 
 The whole-file case uses real setting names, types and default values from
-`app/src/main/python/data/client_settings_schema_4230.json` and
-`app/src/main/python/data/client_settings_defaults.json` (the first 120 of them), plus hand-built
+`kotlin-core/fixtures/python-reference/data/client_settings_schema_4230.json` and
+`kotlin-core/fixtures/python-reference/data/client_settings_defaults.json` (the first 120 of
+them), plus hand-built
 values of every shape the module can read: nested structs, arrays of structs, sets, maps, a save
 nested in a byte array, native structs, unknown keys and wide strings. It is not a real
 ClientSettings.Sav from a player's cloud storage, because none is in the repository.
@@ -35,7 +37,7 @@ import struct
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-PYTHON = REPO / "app" / "src" / "main" / "python"
+PYTHON = REPO / "kotlin-core" / "fixtures" / "python-reference"
 sys.path.insert(0, str(PYTHON))
 
 from fa11y_settings.client_settings import (  # noqa: E402

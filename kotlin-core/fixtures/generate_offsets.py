@@ -5,6 +5,9 @@ Run this from anywhere:
 
     python3 kotlin-core/fixtures/generate_offsets.py
 
+Run `generate_tables.py` first: both scripts write to `src/test/resources/tables/`, and the
+tables script clears that folder before it writes.
+
 It walks `built.sav` and `empty.sav` with `offset_walk.py`, checks each walk against
 `client_settings.parse_save`, and writes the walks to
 `kotlin-core/settings-core/src/test/resources/tables/`. The Kotlin test walks the same files with
@@ -28,7 +31,7 @@ import sys
 import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "app/src/main/python"))
+sys.path.insert(0, str(REPO / "kotlin-core" / "fixtures" / "python-reference"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import offset_walk  # noqa: E402

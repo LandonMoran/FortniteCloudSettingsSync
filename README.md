@@ -5,9 +5,9 @@ An Android app to download, upload, and sync your Fortnite **`ClientSettings.sav
 Use it to back up your settings, share them with friends, or apply someone else's
 settings to your own account before you next launch Fortnite.
 
-It signs you in with Epic right inside the app and reuses the original project's
-Python backend (embedded on-device with Chaquopy), so the authentication and
-cloud-storage logic matches the desktop tool exactly.
+It signs you in with Epic right inside the app. The sign-in, cloud-storage and settings logic is
+a Kotlin port of the original project's Python backend, checked against that Python code by the
+fixtures in `kotlin-core/fixtures/`, so the behaviour matches the desktop tool.
 
 ## Features
 
@@ -37,7 +37,6 @@ cloud-storage logic matches the desktop tool exactly.
 Notes:
 - Updates install **in place** (all builds share one signing key) — no uninstall
   needed between versions.
-- The app targets **arm64-v8a** devices (virtually all modern phones).
 
 ## Usage
 
@@ -60,15 +59,17 @@ Notes:
 
 - Open the project in **Android Studio**, or run the **`Android CI`** GitHub Actions
   workflow.
-- The build uses **Chaquopy**, which bundles **Python 3.12** and installs `requests`
-  automatically from `app/src/main/python/requirements.txt`.
+- The app code is in `app/`. The settings reader, Epic sign-in and cloud storage are plain
+  Kotlin modules in `kotlin-core/` (`settings-core`, `epic-auth`, `cloudsync`), built in the
+  same Gradle run. There is no Python in the app.
 
 ## How it works
 
-The UI is built with **Jetpack Compose**. Rather than reimplement Epic's auth and
-cloud-storage API in Kotlin, the app embeds the original project's **Python backend**
-via **Chaquopy** and calls it through a small Kotlin bridge — so the networking logic
-stays identical to the proven desktop script.
+The UI is built with **Jetpack Compose**. The networking and settings logic is a Kotlin port of
+the original project's Python backend: `settings-core` reads and writes `ClientSettings.Sav`,
+`epic-auth` does Epic's sign-in and token exchange, and `cloudsync` talks to Epic's cloud
+storage. `data/AppBackend.kt` joins them for the repositories, so the screens only see the app's
+own model classes.
 
 ## Original project
 
@@ -82,8 +83,10 @@ Fortnite `.sav` files are **encrypted by Epic**. The app downloads and uploads t
 intact, but their contents aren't human-readable — only Fortnite can read or apply
 them.
 
-The settings editor is FA11y's: `app/src/main/python/fa11y_settings/` is a copy of
-FA11y's ClientSettings reader/writer, its catalog of the game's settings, and the
-settings types and defaults read from the game files. The sign-in page handling is
-FA11y's too (`fa11y_epic/` and `epic_signin_backend.py`). FA11y is licensed under
-the GNU AGPL-3.0, so this app must follow that licence too (see `LICENSE` in FA11y).
+The settings editor is FA11y's: `kotlin-core/fixtures/python-reference/fa11y_settings/` keeps
+FA11y's ClientSettings reader/writer, its catalog of the game's settings, and the settings types
+and defaults read from the game files. The sign-in page handling is FA11y's too
+(`fa11y_epic/` and `epic_signin_backend.py`). That folder is reference only: the app does not
+build it or run it, and the fixture generators use it to prove the Kotlin port matches Python.
+FA11y is licensed under the GNU AGPL-3.0, so this app must follow that licence too (see `LICENSE`
+in FA11y).

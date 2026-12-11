@@ -39,11 +39,11 @@ class OffsetsTest {
         private fun findData(): Path {
             var folder: Path? = Path.of("").toAbsolutePath()
             while (folder != null) {
-                val candidate = folder.resolve("app/src/main/python/data")
+                val candidate = folder.resolve("app/src/main/assets/settings-data")
                 if (Files.isDirectory(candidate)) return candidate
                 folder = folder.parent
             }
-            throw IllegalStateException("app/src/main/python/data not found")
+            throw IllegalStateException("app/src/main/assets/settings-data not found")
         }
     }
 

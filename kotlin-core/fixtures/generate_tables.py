@@ -6,10 +6,14 @@ Run this from anywhere:
     python3 kotlin-core/fixtures/generate_tables.py
 
 It imports `fa11y_settings.client_settings_catalog`, `client_settings_binds`,
-`client_settings_gamepad` and `client_settings_turning` from `app/src/main/python`, asks them for
+`client_settings_gamepad` and `client_settings_turning` from
+`kotlin-core/fixtures/python-reference`, asks them for
 every table, row, label, value and change the settings editor shows, and writes the answers to
 `kotlin-core/settings-core/src/test/resources/tables/`. The Kotlin test asks its port the same
 questions and compares the text byte for byte. Running this again changes nothing.
+
+Run this before `generate_offsets.py`: both scripts write to the same folder, and this one clears
+it first (except the folder note, `README.md`).
 
 The text is a JSON array with one record per line, written by Python's `json` with
 `ensure_ascii=True`, so ASCII only and one record per line. `Tables.kt` in the test sources writes
@@ -24,7 +28,7 @@ import pathlib
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "app/src/main/python"))
+sys.path.insert(0, str(REPO / "kotlin-core" / "fixtures" / "python-reference"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import generate_fixtures as base  # noqa: E402
@@ -403,7 +407,11 @@ def main():
     empty_bytes = dump_save(empty)
     if RES.exists():
         for path in sorted(RES.rglob("*"), reverse=True):
-            path.unlink() if path.is_file() else path.rmdir()
+            # The folder note stays; everything else here is written again below.
+            if path.is_file() and path.name != "README.md":
+                path.unlink()
+            elif path.is_dir():
+                path.rmdir()
     RES.mkdir(parents=True, exist_ok=True)
     (RES / "built.sav").write_bytes(built_bytes)
     (RES / "empty.sav").write_bytes(empty_bytes)
