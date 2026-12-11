@@ -1,0 +1,5 @@
+header e99d18a2010000000a02f10300000000010000000000250000002b2b466f72746e6974652b52656c656173652d34322e34302d434c2d3539333433343338000000000000000000000000
+prop[0] prop{name=fsn:"PlayerName" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsn:"Landon"}
+prop[1] prop{name=fsn:"Stats.Test" type=IntProperty flags=0x01 idx=1 guid= ext= value=int:99}
+prop[2] prop{name=fsn:"bShowFps" type=BoolProperty flags=0x10 idx=0 guid= ext= value=bool:true}
+tail 

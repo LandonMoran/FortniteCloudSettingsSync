@@ -1,0 +1,3 @@
+PlayerName	StrProperty	fsn:"PlayerName"	fsn:"Landon"
+Stats.Test#1	IntProperty	fsn:"Stats.Test"	int:99
+bShowFps	BoolProperty	fsn:"bShowFps"	bool:true

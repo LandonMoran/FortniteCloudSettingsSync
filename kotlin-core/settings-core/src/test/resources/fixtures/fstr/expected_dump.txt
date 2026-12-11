@@ -1,0 +1,9 @@
+header e99d18a2010000000a02f10300000000010000000000250000002b2b466f72746e6974652b52656c656173652d34322e34302d434c2d3539333433343337000000000000000000000000
+prop[0] prop{name=fsn:"WideText" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsw:"Gr\u00fc\u00dfe \ud83d\ude00"}
+prop[1] prop{name=fsn:"NarrowText" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsn:"plain"}
+prop[2] prop{name=fsn:"EmptyZero" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsnz:""}
+prop[3] prop{name=fsn:"EmptyOne" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsn:""}
+prop[4] prop{name=fsn:"LatinHigh" type=NameProperty flags=0x00 idx=0 guid= ext= value=fsn:"\u00ff\u00fe\u00e9"}
+prop[5] prop{name=fsn:"WideName" type=NameProperty flags=0x00 idx=0 guid= ext= value=fsw:"\u65e5\u672c\u8a9e"}
+prop[6] prop{name=fsw:"\u00dcnicode.Key" type=IntProperty flags=0x00 idx=0 guid= ext= value=int:5}
+tail deadbeef
