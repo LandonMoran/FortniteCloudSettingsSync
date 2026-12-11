@@ -1,0 +1,34 @@
+[
+  {
+    "accountId": "b1c60df4f45a4b51b763eac539326664",
+    "groups": [],
+    "alias": "",
+    "note": "",
+    "favorite": true,
+    "created": "2024-05-10T09:16:39.913Z"
+  },
+  {
+    "accountId": "94b1569506b04f9f8557af611e8c5e47",
+    "groups": [],
+    "alias": "Al",
+    "note": "playing since chapter 1",
+    "favorite": true,
+    "created": "2022-10-10T18:46:42.000Z"
+  },
+  {
+    "accountId": "e66a9759664a416bb1bbb7ab28b3fae9",
+    "groups": [],
+    "alias": "",
+    "note": "",
+    "favorite": false,
+    "created": "2023-01-02T10:00:00.000Z"
+  },
+  {
+    "accountId": "edba7de104fa4069a2bbcc97b7be0c35",
+    "groups": [],
+    "alias": "",
+    "note": "Mr. API",
+    "favorite": false,
+    "created": "2022-11-19T22:15:22.000Z"
+  }
+]
