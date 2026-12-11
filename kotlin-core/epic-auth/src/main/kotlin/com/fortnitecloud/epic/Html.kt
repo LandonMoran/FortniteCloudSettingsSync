@@ -4,12 +4,13 @@
  * The WebView can hand a page back as source, where the quotes around Epic's JSON are written
  * as `&quot;`. The Python module unescapes that before it reads the JSON, so the port must make
  * the same text. The table and the invalid-code-point rules are copied from Python into
- * `html_entities.json` by `tools/generate_fixtures.py`.
+ * `html_entities.json.gz` by `tools/generate_fixtures.py`.
  */
 package com.fortnitecloud.epic
 
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import java.util.zip.GZIPInputStream
 
 internal object Html {
     private class Tables(
@@ -19,10 +20,10 @@ internal object Html {
     )
 
     private val tables: Tables by lazy {
-        val stream = Html::class.java.getResourceAsStream("/com/fortnitecloud/epic/html_entities.json")
+        val stream = Html::class.java.getResourceAsStream("/com/fortnitecloud/epic/html_entities.json.gz")
             ?: return@lazy Tables(emptyMap(), emptyMap(), emptyList())
         val type = object : TypeToken<Map<String, Any?>>() {}.type
-        val raw: Map<String, Any?> = stream.use { input ->
+        val raw: Map<String, Any?> = GZIPInputStream(stream).use { input ->
             Gson().fromJson<Map<String, Any?>>(input.reader(Charsets.UTF_8), type)
         } ?: emptyMap()
         val entities = (raw["entities"] as? Map<*, *>)?.entries?.associate {

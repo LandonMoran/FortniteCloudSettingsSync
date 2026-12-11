@@ -4,15 +4,16 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import java.util.zip.GZIPInputStream
 
-/** Reads the fixtures `tools/generate_fixtures.py` wrote with the real Python modules. */
+/** Reads the gzipped fixtures `tools/generate_fixtures.py` wrote with the real Python modules. */
 object Fixtures {
     private val gson = Gson()
 
     fun root(name: String): JsonObject {
-        val stream = Fixtures::class.java.getResourceAsStream("/fixtures/epic/$name")
-            ?: error("missing fixture $name")
-        return stream.use { gson.fromJson(it.reader(Charsets.UTF_8), JsonObject::class.java) }
+        val stream = Fixtures::class.java.getResourceAsStream("/fixtures/epic/$name.gz")
+            ?: error("missing fixture $name.gz")
+        return GZIPInputStream(stream).use { gson.fromJson(it.reader(Charsets.UTF_8), JsonObject::class.java) }
     }
 
     fun cases(name: String): List<JsonObject> =
