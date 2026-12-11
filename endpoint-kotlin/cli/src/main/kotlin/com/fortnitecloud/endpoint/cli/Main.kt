@@ -1,6 +1,8 @@
 package com.fortnitecloud.endpoint.cli
 
 import com.fortnitecloud.endpoint.CreativeClient
+import com.fortnitecloud.endpoint.LaunchClient
+import com.fortnitecloud.endpoint.LaunchLinkStatus
 import com.fortnitecloud.endpoint.LinksClient
 import com.fortnitecloud.endpoint.PartyMeta
 import com.fortnitecloud.endpoint.ServiceEndpoints
@@ -12,6 +14,7 @@ import com.fortnitecloud.endpoint.http.JdkEpicTransport
 import com.fortnitecloud.endpoint.http.MnemonicNotFoundException
 import com.fortnitecloud.endpoint.http.NotLoggedInException
 import com.fortnitecloud.endpoint.http.PartyNotFoundException
+import com.fortnitecloud.endpoint.party.LiveSwitch
 import com.fortnitecloud.endpoint.party.PartyClient
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
@@ -46,6 +49,8 @@ class EndpointCli(
     private val parties = PartyClient(auth, endpoints, transport)
     private val creative = CreativeClient(auth, endpoints, transport)
     private val links = LinksClient(auth, endpoints, transport)
+    private val launches = LaunchClient(auth, endpoints, transport)
+    private val live = LiveSwitch(parties)
 
     fun run(args: List<String>): Int {
         if (args.isEmpty()) {
@@ -65,6 +70,8 @@ class EndpointCli(
                 "party" -> showParty()
                 "raw-meta" -> rawMeta()
                 "set-playlist" -> setPlaylist(args)
+                "launch-link" -> launchLink(args)
+                "live-switch" -> liveSwitch(args)
                 "favorites" -> favorites()
                 "mnemonic" -> mnemonic(args)
                 else -> {
@@ -187,6 +194,48 @@ class EndpointCli(
         out.println("Fortnite ignores this key when it picks the mode. The game client chooses the mode.")
     }
 
+    private fun launchLink(args: List<String>) {
+        val code = args.getOrNull(1)
+            ?: throw IllegalArgumentException("Usage: launch-link <code>")
+        val setting = launches.setMode(code)
+        when (setting.status) {
+            LaunchLinkStatus.QUEUED -> out.println(
+                "Queued. Fortnite was not running, so the link waits for the next launch.",
+            )
+            LaunchLinkStatus.NOTIFIED -> out.println(
+                "Notified. Fortnite was running and was told now. Restart it if the mode does not change.",
+            )
+            LaunchLinkStatus.UNKNOWN -> out.println(
+                "The content service did not say what it did with the link.",
+            )
+        }
+        out.println("Pushed link: ${setting.linkCode}")
+        if (setting.record.isEmpty) {
+            out.println("Launch record: nothing is set.")
+        } else {
+            out.println("Launch record: ${setting.record.linkCode}")
+        }
+        if (!setting.saved) {
+            out.println("Warning: Epic saved a different link than the one that was pushed.")
+        }
+    }
+
+    private fun liveSwitch(args: List<String>) {
+        val code = args.getOrNull(1)
+            ?: throw IllegalArgumentException("Usage: live-switch <code>")
+        val session = auth.requireSession()
+        val result = live.switchTo(session.accountId, code)
+        out.println("Party id: ${result.partyId}")
+        out.println("Wrote the member matchmaking info and the party matchmaking info.")
+        out.println("Left the party once. The party came back after ${result.checks} checks.")
+        out.println("Member link: ${result.memberLinkId ?: "none"}")
+        if (result.survived) {
+            out.println("The link survived. The next match uses that island.")
+        } else {
+            out.println("Warning: the link did not survive. The next match may use another island.")
+        }
+    }
+
     private fun favorites() {
         val session = auth.requireSession()
         val page = creative.favorites(session.accountId)
@@ -251,6 +300,8 @@ class EndpointCli(
         out.println("  party                 Show the current party, members and party meta.")
         out.println("  raw-meta              Print the party meta as JSON.")
         out.println("  set-playlist <name>   Check a playlist mnemonic, then write it to party meta.")
+        out.println("  launch-link <code>    Set the link Fortnite opens from, then read the record back.")
+        out.println("  live-switch <code>    Switch a solo party to an island for the next match.")
         out.println("  favorites             List favorite Creative islands.")
         out.println("  mnemonic <name>       Look up a mnemonic and show its link type.")
         out.println("  help                  Show this text.")
