@@ -6,15 +6,36 @@ module walks the same bytes with the reader's own primitives (`_Reader`, `_read_
 property, the path, the type tag, and the exact byte offset and length it starts and ends at.
 With `keep_raw=True` it also records a hash of the raw bytes and the raw bytes themselves.
 
+A file from the game or from cloud storage is the `ECFD` container, not a bare save, so the walk
+inflates it first and stays on the inflated bytes. That is what the Kotlin test walks too.
+
 It does not change the reader. `check()` proves the walk follows the same path as `parse_save`:
 the same top-level properties in the same order, and the spans tile the file with no gap and no
 overlap. `generate_offsets.py` calls it before it writes anything.
 """
 from __future__ import annotations
 
+import struct
 import hashlib
+import zlib
 
 from fa11y_settings import client_settings as cs
+
+
+def raw_save(data):
+    """The save inside a file: inflate the ECFD container when the file is inside one."""
+    if data[:4] != cs.CLOUD_MAGIC:
+        return data
+    if len(data) < 16:
+        raise cs.SettingsFileError("the settings file is cut short")
+    _, _tag, _version, size = struct.unpack_from("<4sIII", data)
+    try:
+        raw = zlib.decompress(data[16:])
+    except zlib.error as e:
+        raise cs.SettingsFileError("the settings file could not be decompressed") from e
+    if len(raw) != size:
+        raise cs.SettingsFileError("the settings file size does not match its header")
+    return raw
 
 
 def _entry(path, type_name, start, end, raw, keep_raw):
@@ -115,6 +136,7 @@ def _walk_save(data, base, prefix, out, keep_raw):
 
 def walk_records(data, keep_raw=False):
     """Every tagged property in the save, in the order the reader meets them."""
+    data = raw_save(data)
     out = []
     _walk_save(data, 0, "", out, keep_raw)
     return out
@@ -122,6 +144,7 @@ def walk_records(data, keep_raw=False):
 
 def check(data):
     """Prove the walk reads the same bytes, in the same order, as `parse_save`."""
+    data = raw_save(data)
     save = cs.parse_save(data)
     records = walk_records(data)
     top = [r for r in records if "/" not in r["path"] and "[" not in r["path"] and "{" not in r["path"]]
