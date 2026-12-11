@@ -1,0 +1,10 @@
+header e99d18a2010000000a02f10300000000010000000000250000002b2b466f72746e6974652b52656c656173652d34322e34302d434c2d3539333433343337000000000000000000000000
+prop[0] prop{name=fsn:"MouseSensitivityX" type=FloatProperty flags=0x00 idx=0 guid= ext= value=double:3f947ae140000000}
+prop[1] prop{name=fsn:"PlayerName" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsn:"Landon"}
+prop[2] prop{name=fsn:"bShowFps" type=BoolProperty flags=0x10 idx=0 guid= ext= value=bool:true}
+prop[3] prop{name=fsn:"LandonCustom" type=IntProperty flags=0x00 idx=0 guid= ext= value=int:42}
+prop[4] prop{name=fsn:"LandonNewBool" type=BoolProperty flags=0x10 idx=0 guid= ext= value=bool:true}
+prop[5] prop{name=fsn:"LandonText" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsn:"Gr\u00fc\u00dfe"}
+prop[6] prop{name=fsn:"LandonEmpty" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsnz:""}
+prop[7] prop{name=fsn:"LandonWideName" type=NameProperty flags=0x00 idx=0 guid= ext= value=fsw:"\u65e5\u672c\u8a9e"}
+tail 
