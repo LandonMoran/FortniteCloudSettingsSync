@@ -4,8 +4,8 @@
  * `ClientSettings.kt` reads every value but does not say where each one sits in the file. This
  * walks the same bytes with the reader's own primitives (`Reader`, `readTypeName`, `readValue`,
  * `readHeader`, `NATIVE_STRUCTS`, `enumParam`) and records, for every tagged property, the path,
- * the type tag, the exact byte offset and length it starts and ends at, and a hash of its raw
- * bytes.
+ * the type tag, and the exact byte offset and length it starts and ends at. With `keepRaw` it also
+ * records a hash of the raw bytes and the raw bytes themselves.
  *
  * It does not change the reader. `check()` proves the walk follows the same path as `parseSave`:
  * the same top-level properties in the same order, and the spans tile the file with no gap and no
@@ -18,7 +18,7 @@ package com.fortnitecloud.settings
 
 import java.security.MessageDigest
 
-/** One tagged property: where it sits, what it is, and a hash of its bytes. */
+/** One tagged property: where it sits, what it is, and its bytes. */
 class WalkEntry(val path: String, val type: String, val start: Int, val end: Int, val raw: ByteArray)
 
 object OffsetWalk {
@@ -37,9 +37,11 @@ object OffsetWalk {
             "start" to entry.start,
             "end" to entry.end,
             "length" to entry.end - entry.start,
-            "sha256" to sha256(entry.raw),
         )
-        if (keepRaw) record["raw"] = hex(entry.raw)
+        if (keepRaw) {
+            record["sha256"] = sha256(entry.raw)
+            record["raw"] = hex(entry.raw)
+        }
         record
     }
 
