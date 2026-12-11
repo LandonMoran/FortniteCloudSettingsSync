@@ -65,12 +65,12 @@ def main() -> None:
     for name in ("built", "empty"):
         data = (RES / (name + ".sav")).read_bytes()
         offset_walk.check(data)
-        write("offsets_" + name + ".json", offset_walk.walk_records(data, keep_raw=True))
+        write("offsets_" + name + ".json", offset_walk.walk_records(data))
         write("hidden_" + name + ".json", hidden_records(data))
     if REAL.exists():
         data = REAL.read_bytes()
         offset_walk.check(data)
-        write("offsets_real.json", offset_walk.walk_records(data, keep_raw=False))
+        write("offsets_real.json", offset_walk.walk_records(data))
         write("hidden_real.json", hidden_records(data))
         print("walked the real file: %d entries" % len(offset_walk.walk_records(data)))
     else:
