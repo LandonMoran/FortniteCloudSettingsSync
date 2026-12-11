@@ -49,7 +49,7 @@ def _login(args) -> int:
     if not args.code:
         print("Open this address in a browser and sign in to Epic:")
         print(auth.sign_in_url())
-        print("Then copy the code and run: python -m voiceread login --code CODE")
+        print("Then copy the code and run: python3 -m voiceread.main login --code CODE")
         return 2
     session = Reader().sign_in(args.code)
     print(f"Signed in as {session.describe()}. The session file is saved and private.")
@@ -59,7 +59,7 @@ def _login(args) -> int:
 def _read(args) -> int:
     reader = Reader()
     if not reader.has_session():
-        print("There is no session yet. Run: python -m voiceread login", file=sys.stderr)
+        print("There is no session yet. Run: python3 -m voiceread.main login", file=sys.stderr)
         return 2
     if args.command == "brief":
         party_data = reader.party()
