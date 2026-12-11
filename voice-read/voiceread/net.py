@@ -1,0 +1,55 @@
+"""One small HTTP helper.
+
+Only ``GET`` (reads) and the token ``POST`` use it. Nothing else is sent.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .errors import VoiceReadError, redact
+
+USER_AGENT = "voice-read/1.0 (read-only Fortnite voice helper)"
+TIMEOUT_SECONDS = 20
+
+
+def request_json(url: str, *, method: str = "GET", headers: dict | None = None,
+                 form: dict | None = None, timeout: int = TIMEOUT_SECONDS):
+    """Send one request and return the decoded JSON body."""
+    data = None
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode("utf-8")
+    all_headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    all_headers.update(headers or {})
+    request = urllib.request.Request(url, data=data, headers=all_headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
+            body = reply.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", "replace")
+        raise VoiceReadError(_message(method, err.code, detail), status=err.code) from None
+    except urllib.error.URLError as err:
+        raise VoiceReadError(f"Epic could not be reached: {err.reason}") from None
+    except OSError as err:
+        raise VoiceReadError(f"Epic could not be reached: {err}") from None
+    if not body.strip():
+        return {}
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise VoiceReadError(f"Epic sent a reply that is not JSON: {redact(body)[:200]}") from None
+
+
+def _message(method: str, status: int, body: str) -> str:
+    detail = redact(body).strip()
+    if len(detail) > 300:
+        detail = detail[:300] + "..."
+    hint = ""
+    if status == 401:
+        hint = " The sign-in has expired, so run login again."
+    if status == 403:
+        hint = " Epic did not allow this read for this sign-in."
+    return f"{method} to Epic failed with status {status}.{hint} {detail}".strip()
