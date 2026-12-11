@@ -4,7 +4,7 @@
  * The WebView can hand a page back as source, where the quotes around Epic's JSON are written
  * as `&quot;`. The Python module unescapes that before it reads the JSON, so the port must make
  * the same text. The table and the invalid-code-point rules are copied from Python into
- * `html_entities.json.gz` by `tools/generate_fixtures.py`.
+ * `html_entities_1.json.gz` and `html_entities_2.json.gz` by `tools/generate_fixtures.py`.
  */
 package com.fortnitecloud.epic
 
@@ -20,21 +20,29 @@ internal object Html {
     )
 
     private val tables: Tables by lazy {
-        val stream = Html::class.java.getResourceAsStream("/com/fortnitecloud/epic/html_entities.json.gz")
-            ?: return@lazy Tables(emptyMap(), emptyMap(), emptyList())
-        val type = object : TypeToken<Map<String, Any?>>() {}.type
-        val raw: Map<String, Any?> = GZIPInputStream(stream).use { input ->
-            Gson().fromJson<Map<String, Any?>>(input.reader(Charsets.UTF_8), type)
-        } ?: emptyMap()
-        val entities = (raw["entities"] as? Map<*, *>)?.entries?.associate {
-            (it.key as String) to (it.value as String)
-        } ?: emptyMap()
-        val invalid = (raw["invalid_charrefs"] as? Map<*, *>)?.entries?.associate {
+        val first = load("html_entities_1.json.gz")
+        val second = load("html_entities_2.json.gz")
+        val entities = linkedMapOf<String, String>()
+        for (raw in listOf(first, second)) {
+            for ((name, value) in (raw["entities"] as? Map<*, *>)?.entries ?: emptyList<Map.Entry<*, *>>()) {
+                entities[name as String] = value as String
+            }
+        }
+        val invalid = (first["invalid_charrefs"] as? Map<*, *>)?.entries?.associate {
             (it.key as String).toInt() to (it.value as String)
         } ?: emptyMap()
-        val codepoints = (raw["invalid_codepoints"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }
+        val codepoints = (first["invalid_codepoints"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }
             ?: emptyList()
         Tables(entities, invalid, codepoints)
+    }
+
+    private fun load(name: String): Map<String, Any?> {
+        val stream = Html::class.java.getResourceAsStream("/com/fortnitecloud/epic/$name")
+            ?: return emptyMap()
+        val type = object : TypeToken<Map<String, Any?>>() {}.type
+        return GZIPInputStream(stream).use { input ->
+            Gson().fromJson<Map<String, Any?>>(input.reader(Charsets.UTF_8), type)
+        } ?: emptyMap()
     }
 
     private class Ref(val numeric: Int?, val name: String?, val end: Int)
