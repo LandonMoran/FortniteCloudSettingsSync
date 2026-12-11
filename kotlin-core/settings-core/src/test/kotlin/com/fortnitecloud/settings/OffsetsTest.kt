@@ -99,14 +99,14 @@ class OffsetsTest {
     fun builtOffsets() {
         val data = bytes("built.sav")
         OffsetWalk.check(data)
-        check("offsets_built.json", OffsetWalk.records(data, keepRaw = true))
+        check("offsets_built.json", OffsetWalk.records(data))
     }
 
     @Test
     fun emptyOffsets() {
         val data = bytes("empty.sav")
         OffsetWalk.check(data)
-        check("offsets_empty.json", OffsetWalk.records(data, keepRaw = true))
+        check("offsets_empty.json", OffsetWalk.records(data))
     }
 
     @Test
