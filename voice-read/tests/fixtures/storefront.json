@@ -1,0 +1,118 @@
+{
+  "refreshIntervalHrs": 1,
+  "dailyPurchaseHrs": 24,
+  "expiration": "2026-01-01T15:00:00.000Z",
+  "storefronts": [
+    {
+      "name": "BRSpecialFeatured",
+      "catalogEntries": []
+    },
+    {
+      "name": "BRWeeklyStorefront",
+      "catalogEntries": [
+        {
+          "devName": "[VIRTUAL]1 x Mi Gente for 500 MtxCurrency",
+          "offerId": "v2:/01412ed4948d000bede257d1295b5e4bb454c986fa70d25842abf0b3241c9183",
+          "fulfillmentIds": [],
+          "dailyLimit": -1,
+          "weeklyLimit": -1,
+          "monthlyLimit": -1,
+          "categories": [],
+          "prices": [
+            {
+              "currencyType": "MtxCurrency",
+              "currencySubType": "",
+              "regularPrice": 500,
+              "dynamicRegularPrice": 500,
+              "finalPrice": 500,
+              "saleExpiration": "9999-12-31T23:59:59.999Z",
+              "basePrice": 500
+            }
+          ],
+          "meta": {
+            "LayoutId": "JamTracks1011.97",
+            "TileSize": "Size_1_x_1",
+            "sectionId": "JamTracks1011"
+          }
+        },
+        {
+          "devName": "[VIRTUAL]1 x Bold Touch for 1200 MtxCurrency",
+          "offerId": "v2:/0a51d5e1a1e2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+          "fulfillmentIds": [],
+          "dailyLimit": -1,
+          "weeklyLimit": -1,
+          "monthlyLimit": -1,
+          "categories": [],
+          "prices": [
+            {
+              "currencyType": "MtxCurrency",
+              "currencySubType": "",
+              "regularPrice": 1200,
+              "dynamicRegularPrice": 1200,
+              "finalPrice": 800,
+              "saleExpiration": "2026-01-01T23:59:59.999Z",
+              "basePrice": 1200
+            }
+          ],
+          "meta": {
+            "LayoutId": "BR11.05",
+            "TileSize": "Size_1_x_1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "BRDailyStorefront",
+      "catalogEntries": [
+        {
+          "devName": "[VIRTUAL]1 x Wavebreaker for 800 MtxCurrency",
+          "offerId": "v2:/1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef01",
+          "fulfillmentIds": [],
+          "dailyLimit": -1,
+          "weeklyLimit": -1,
+          "monthlyLimit": -1,
+          "categories": [],
+          "prices": [
+            {
+              "currencyType": "MtxCurrency",
+              "currencySubType": "",
+              "regularPrice": 800,
+              "dynamicRegularPrice": 800,
+              "finalPrice": 800,
+              "saleExpiration": "9999-12-31T23:59:59.999Z",
+              "basePrice": 800
+            }
+          ],
+          "meta": {
+            "LayoutId": "BR11.06",
+            "TileSize": "Size_1_x_1"
+          }
+        },
+        {
+          "devName": "[VIRTUAL]1 x Trail Tracks for 300 MtxCurrency",
+          "offerId": "v2:/2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0123",
+          "fulfillmentIds": [],
+          "dailyLimit": -1,
+          "weeklyLimit": -1,
+          "monthlyLimit": -1,
+          "categories": [],
+          "prices": [
+            {
+              "currencyType": "MtxCurrency",
+              "currencySubType": "",
+              "regularPrice": 300,
+              "dynamicRegularPrice": 300,
+              "finalPrice": 300,
+              "saleExpiration": "9999-12-31T23:59:59.999Z",
+              "basePrice": 300
+            }
+          ],
+          "meta": {
+            "LayoutId": "BR11.07",
+            "TileSize": "Size_1_x_1"
+          }
+        }
+      ]
+    }
+  ]
+}
