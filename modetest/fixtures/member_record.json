@@ -1,0 +1,16 @@
+{
+  "MatchmakingInfo": {
+    "islandSelection": {
+      "island": "{\"LinkId\":\"playlist_defaultsolo\",\"playlistVersion\":-1,\"MatchmakingSettingsV2\":{\"BuildMode\":\"BR\",\"TeamSize\":1,\"SquadFill\":\"NoFill\",\"Ranked\":false,\"Region\":\"NAE\",\"bAllowJoinInProgress\":true}}",
+      "timestamp": 1796967000,
+      "matchmakingId": "11111111111111111111111111111111",
+      "bUsingGracefulUpgrade": true
+    },
+    "readyStatus": "NotReady",
+    "result": "None",
+    "bIsEligible": true,
+    "bHasOwnerStartedMM": false,
+    "currentIsland": "1111-1111-1111",
+    "playlistVersion": -1
+  }
+}
