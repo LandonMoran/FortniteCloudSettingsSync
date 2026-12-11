@@ -227,13 +227,17 @@ class EndpointCli(
         val result = live.switchTo(session.accountId, code)
         out.println("Party id: ${result.partyId}")
         out.println("Wrote the member matchmaking info and the party matchmaking info.")
-        out.println("Left the party once. The party came back after ${result.checks} checks.")
-        out.println("Member link: ${result.memberLinkId ?: "none"}")
-        if (result.survived) {
-            out.println("The link survived. The next match uses that island.")
-        } else {
-            out.println("Warning: the link did not survive. The next match may use another island.")
+        out.println("Left the party once. Read the party ${result.checks} times.")
+        result.attempts.forEach { attempt ->
+            out.println(
+                "Attempt ${attempt.attempt}: seen timestamp " +
+                    "${attempt.seenTimestampMillis ?: "none"} ms, wrote timestamp " +
+                    "${attempt.writtenTimestampMillis ?: "none"} ms, member link " +
+                    "${attempt.memberLinkId ?: "none"}.",
+            )
         }
+        out.println("Member link: ${result.memberLinkId ?: "none"}")
+        out.println(result.message)
     }
 
     private fun favorites() {
