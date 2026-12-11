@@ -123,7 +123,7 @@ class LoginTests(ServerCase):
     def test_login_without_a_code_explains_the_next_step(self) -> None:
         code, out, err = run_cli(["login"])
         self.assertEqual(code, 2)
-        self.assertIn("python -m voiceread login --code CODE", out)
+        self.assertIn("python3 -m voiceread.main login --code CODE", out)
 
 
 class RefreshTests(ServerCase):
@@ -208,7 +208,7 @@ class CommandTests(ServerCase):
 
     def test_no_token_in_any_output(self) -> None:
         collected = []
-        for argv in ([['login', '--code', mock_epic.VALID_CODE]]
+        for argv in ([["login", "--code", mock_epic.VALID_CODE]]
                      + [[command] for command in self.EXPECTED]
                      + [["brief"]]
                      + [[command, "--json"] for command in self.EXPECTED]
