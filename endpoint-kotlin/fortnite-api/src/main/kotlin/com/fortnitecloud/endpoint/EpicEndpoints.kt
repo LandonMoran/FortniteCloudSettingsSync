@@ -12,6 +12,7 @@ object EpicEndpoints {
     const val PARTY = "https://party-service-prod.ol.epicgames.com"
     const val CREATIVE = "https://fortnite-public-service-prod11.ol.epicgames.com"
     const val LINKS = "https://links-public-service-live.ol.epicgames.com"
+    const val CONTENT = "https://content-service.bfda.live.use1a.on.epicgames.com"
 
     /** Client id of the Fortnite PC game client. */
     const val CLIENT_ID = "ec684b8c687f479fadea3cb2ad83f5c6"
@@ -31,6 +32,7 @@ data class ServiceEndpoints(
     val partyBase: String = EpicEndpoints.PARTY,
     val creativeBase: String = EpicEndpoints.CREATIVE,
     val linksBase: String = EpicEndpoints.LINKS,
+    val contentBase: String = EpicEndpoints.CONTENT,
 )
 
 /** Joins a base URL and a path without a double slash. */

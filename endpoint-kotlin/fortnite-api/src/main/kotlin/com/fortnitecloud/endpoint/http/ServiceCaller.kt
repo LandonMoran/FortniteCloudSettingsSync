@@ -12,6 +12,10 @@ internal class ServiceCaller(
 
     fun patch(url: String, body: JsonObject): EpicResponse = send("PATCH", url, body)
 
+    fun post(url: String, body: JsonObject): EpicResponse = send("POST", url, body)
+
+    fun delete(url: String): EpicResponse = send("DELETE", url, body = null)
+
     private fun send(method: String, url: String, body: JsonObject?): EpicResponse {
         val headers = mutableMapOf(
             "Accept" to "application/json",
