@@ -241,3 +241,48 @@ def test_rejoin_does_party_write_one_removal_and_polls():
     methods = [call[0] for call in transport.calls]
     assert methods == ["GET", "PATCH", "GET", "PATCH", "DELETE", "GET", "GET"]
     assert not any(call[0] == "DELETE" for call in transport.calls[5:])
+
+
+# 7. The session file and the small lead.
+
+def test_default_lead_is_five():
+    args = tool.parse_args(["--link", "playlist_defaultsquad"])
+    assert args.lead == 5
+    built = tool.build_member_record(RECORD, args.link, {}, NOW, args.lead, MID)
+    sel = built["record"]["MatchmakingInfo"]["islandSelection"]
+    assert sel["timestamp"] == RECORD["MatchmakingInfo"]["islandSelection"]["timestamp"] + 5
+
+
+def test_default_session_is_the_mode_launch_file():
+    text = str(tool.DEFAULT_SESSION)
+    assert text.endswith("mode-launch/.session/session.json")
+    assert "test/.session.json" not in text
+
+
+def test_env_var_moves_the_session_file(monkeypatch, tmp_path):
+    target = tmp_path / "elsewhere" / "session.json"
+    monkeypatch.setenv("MODE_LAUNCH_SESSION", str(target))
+    assert tool.session_file() == target
+    monkeypatch.delenv("MODE_LAUNCH_SESSION")
+    assert tool.session_file() == tool.DEFAULT_SESSION
+
+
+def test_missing_session_names_the_login_command(tmp_path):
+    with pytest.raises(tool.ToolError) as found:
+        tool.load_session(tmp_path / "nope.json")
+    assert "python3 -m modelaunch.main login --code CODE" in str(found.value)
+
+
+def test_expired_session_names_the_login_command(tmp_path):
+    path = tmp_path / "session.json"
+    path.write_text(json.dumps({"access_token": "x", "account_id": ACCOUNT, "expires_at": 1}))
+    with pytest.raises(tool.ToolError) as found:
+        tool.load_session(path)
+    assert "python3 -m modelaunch.main login --code CODE" in str(found.value)
+
+
+def test_good_session_loads(tmp_path):
+    path = tmp_path / "session.json"
+    path.write_text(json.dumps({"access_token": "x", "account_id": ACCOUNT,
+                                "expires_at": 9999999999}))
+    assert tool.load_session(path)["account_id"] == ACCOUNT
