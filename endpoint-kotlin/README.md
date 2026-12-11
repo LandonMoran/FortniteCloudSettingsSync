@@ -175,8 +175,14 @@ The live switch changes the island of a solo party. `live-switch <linkCode>`:
 5. Polls the party list until the party returns, then reads the member
    `Default:MatchmakingInfo_j` and compares its `LinkId` with the code that was
    written.
+6. If the client wrote its own link, reads the `timestamp` the client wrote,
+   writes the member meta again with our link and a `timestamp` one second
+   later, and polls again. It tries this at most 3 times. This works because the
+   client keeps its own value when its timestamp is newer.
 
-The command says whether the link survived. A party that does not come back in
+The command says whether the link survived. It prints every read with the
+timestamps it saw and wrote, in milliseconds. If the client kept its own value
+after 3 retries, the command says so plainly. A party that does not come back in
 20 seconds is reported as an error, and the member write stays saved.
 
 Limits:
@@ -267,6 +273,9 @@ The JUnit 5 suite covers:
   refused with no write and no delete.
 - A party that does not come back is an error. A link that does not survive is
   reported and not hidden.
+- A lost race is retried with the client timestamp plus one second, and the retry
+  holds. Three failed retries end with a plain report, and a first poll that
+  already holds our value sends no retry.
 - A stale member revision retries one time with the fresh version.
 - Tokens stay out of the launch and live-switch log lines.
 
