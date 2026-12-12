@@ -29,8 +29,9 @@ import com.fortnitecloudsync.data.PresenceUiState
  */
 @Composable
 internal fun PresenceTab(state: PresenceUiState) {
-    val line = state.sentence ?: "No players-left number"
+    val line = state.sentence ?: "No number from Epic"
     val place = if (state.inMatch) "In a match" else "Not in a match"
+    val checking = "Checking players left."
 
     Column(
         modifier = Modifier
@@ -39,7 +40,11 @@ internal fun PresenceTab(state: PresenceUiState) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "Presence",
+            if (state.busy) {
+                "Presence. Reading players left."
+            } else {
+                "Presence. Players left in your match, from your Epic account."
+            },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.semantics { heading() }
@@ -56,34 +61,34 @@ internal fun PresenceTab(state: PresenceUiState) {
                 .semantics {
                     heading()
                     contentDescription = if (state.sentence != null) {
-                        "Players left: $line"
+                        "Players left. $line"
                     } else {
-                        "No players-left number from Epic for your match"
+                        "Players left. No number from Epic for this match."
                     }
                 }
         )
 
         Text(
-            "Mode: ${state.mode}",
+            "Mode. ${state.mode}",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.semantics { contentDescription = "Mode: ${state.mode}" }
+            modifier = Modifier.semantics { contentDescription = "Mode. ${state.mode}" }
         )
 
         Text(
-            place,
+            "Match state. $place",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.semantics { contentDescription = place }
+            modifier = Modifier.semantics { contentDescription = "Match state. $place" }
         )
 
         if (state.busy) {
             Text(
-                "Checking.",
+                checking,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.semantics { contentDescription = "Checking." }
+                modifier = Modifier.semantics { contentDescription = checking }
             )
         } else if (!state.checked) {
             Text(
-                "Not checked yet. The tab reads every 15 seconds in a match.",
+                "No reading yet. This tab reads again every 15 seconds while you are in a match.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -95,15 +100,15 @@ internal fun PresenceTab(state: PresenceUiState) {
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .semantics { contentDescription = "Refresh presence. Read players left now." }
-        ) { Text(if (state.busy) "Refreshing" else "Refresh") }
+                .semantics { contentDescription = "Refresh players left" }
+        ) { Text(if (state.busy) "Refreshing players left" else "Refresh players left") }
 
         Text(
-            "This tab only reads. It does not change your account.",
+            "This tab only reads. It never changes your account.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics {
-                contentDescription = "This tab only reads. It does not change your account."
+                contentDescription = "This tab only reads. It never changes your account."
             }
         )
     }

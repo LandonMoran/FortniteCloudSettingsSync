@@ -48,7 +48,7 @@ internal fun PlayersLeftSection() {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            "Players left",
+            "Players left in your match.",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
@@ -67,7 +67,7 @@ internal fun PlayersLeftSection() {
             )
         } else {
             Text(
-                "Epic has not sent a players-left number for your match.",
+                "Players left. No number from Epic for this match.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 4.dp)
@@ -81,10 +81,10 @@ internal fun PlayersLeftSection() {
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .semantics {
-                    contentDescription = "Check how many players are left in your match"
+                    contentDescription = "Refresh players left"
                 }
         ) {
-            Text(if (state.busy) "Checking" else "Check players left")
+            Text(if (state.busy) "Refreshing players left" else "Refresh players left")
         }
     }
 }
