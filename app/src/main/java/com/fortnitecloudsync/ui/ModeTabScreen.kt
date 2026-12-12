@@ -1,0 +1,212 @@
+package com.fortnitecloudsync.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fortnitecloudsync.data.GameMode
+import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.SearchSpeech
+
+@Composable
+internal fun ModeTab(state: AppState, actions: ShellActions) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = state.searchQuery,
+            onValueChange = actions.search,
+            label = { Text("Search modes") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { actions.searchLive() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { contentDescription = "Search modes" }
+        )
+        if (state.searchQuery.isNotBlank()) {
+            // A button, not only the keyboard, so TalkBack can find it.
+            Button(
+                onClick = actions.searchLive,
+                enabled = !state.searchBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "Search live for ${state.searchQuery}" }
+            ) {
+                Text(if (state.searchBusy) "Searching live" else "Search live")
+            }
+        }
+        Notice(state.notice)
+
+        if (state.searchQuery.isNotBlank()) {
+            if (state.searchBusy) {
+                Text(
+                    "Looking for more matches.",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            val shown = SearchSpeech.page(state.searchResults, state.appSettings.pageSize)
+            val note = SearchSpeech.pageNote(shown.size, state.searchResults.size)
+            if (note.isNotBlank()) {
+                Text(
+                    note,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .semantics { contentDescription = note }
+                )
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (shown.isEmpty() && !state.searchBusy) {
+                    item {
+                        Text(
+                            "No mode matches \"${state.searchQuery}\".",
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    }
+                }
+                items(shown, key = { it.code }) { result ->
+                    val line = SearchSpeech.text(result, state.appSettings.resultDetail)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { actions.switchResult(result) }
+                            .semantics { contentDescription = "$line. Switch to this mode" },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                Text(
+                    "Pick a mode. Then pick a team size.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            items(ModeCatalog.modes, key = { it.key }) { mode ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .clickable { actions.chooseMode(mode.key) }
+                        .semantics { contentDescription = mode.spoken + " Pick this mode." },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(mode.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Teams: " + mode.teams.joinToString(", ") { it.key },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The voice question: which team size? Every size is a full size button. */
+@Composable
+internal fun TeamSizeDialog(
+    mode: GameMode,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val question = "Which team size for ${mode.name}?"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                mode.name,
+                modifier = Modifier.semantics {
+                    contentDescription = question
+                    liveRegion = LiveRegionMode.Assertive
+                }
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(question, style = MaterialTheme.typography.bodyLarge)
+                mode.teams.forEach { team ->
+                    Button(
+                        onClick = { onPick(team.key) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .semantics { contentDescription = team.spoken + ", pick this team size" }
+                    ) {
+                        Text(team.spoken.replaceFirstChar { it.uppercase() }, fontSize = 18.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+internal fun ChoiceButton(
+    text: String,
+    selected: Boolean,
+    spoken: String,
+    onClick: () -> Unit
+) {
+    val modifier = Modifier
+        .heightIn(min = 56.dp)
+        .semantics { contentDescription = spoken }
+    if (selected) {
+        Button(onClick = onClick, modifier = modifier) { Text(text) }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = modifier) { Text(text) }
+    }
+}

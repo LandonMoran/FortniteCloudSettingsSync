@@ -1,0 +1,188 @@
+package com.fortnitecloudsync.locker
+
+import com.fortnitecloudsync.eosparties.EpicUserAgent
+import com.fortnitecloudsync.eosparties.Json
+import com.fortnitecloudsync.eosparties.PartyRequest
+import com.fortnitecloudsync.eosparties.PartyResponse
+import com.fortnitecloudsync.eosparties.PartyTransport
+import java.util.UUID
+
+/**
+ * The Locker service, with the Connect token on every call.
+ *
+ * The address is the live one (2026-12-12, his own account):
+ *
+ *   https://fngw-svc-gc-livefn.ol.epicgames.com
+ *     /api/locker/v4/{deploymentId}/account/{accountId}
+ *
+ * The old MCP routes for equipping (`EquipBattleRoyaleCustomization`,
+ * `SetCosmeticLockerSlot`) answer `operation_not_found` and are not used.
+ */
+class LockerApi(
+    private val transport: PartyTransport,
+    private val accessToken: () -> String?,
+    private val accountId: String,
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val deploymentId: String = DEFAULT_DEPLOYMENT_ID,
+    private val newCorrelationId: () -> String = { UUID.randomUUID().toString() },
+    private val userAgent: String = EpicUserAgent.VALUE
+) {
+
+    /** The account's locker address, before the route. */
+    fun base(): String = baseUrl.trimEnd('/') + "/api/locker/v4/" + deploymentId +
+        "/account/" + encode(accountId)
+
+    fun url(path: String): String = base() + path
+
+    /** Send the call and answer with whatever came back. The caller reads the status. */
+    fun raw(method: String, path: String, body: String?, operation: String): PartyResponse {
+        val token = accessToken()
+        if (token.isNullOrBlank()) {
+            throw LockerException.fromMessage(null, "You are not signed in, so I cannot do $operation.")
+        }
+        val request = PartyRequest(
+            method = method,
+            url = url(path),
+            headers = buildMap {
+                put("Authorization", "Bearer $token")
+                put("Accept", "application/json")
+                put("X-Epic-Correlation-ID", newCorrelationId())
+                put("User-Agent", userAgent)
+                if (body != null) put("Content-Type", "application/json")
+            },
+            body = body
+        )
+        return try {
+            transport.send(request)
+        } catch (e: Exception) {
+            throw LockerException.fromMessage(null, "I could not reach the locker service for $operation. Check your connection.")
+        }
+    }
+
+    /** Send the call and treat any status outside 2xx as a failure. */
+    fun request(method: String, path: String, body: String?, operation: String): PartyResponse {
+        val response = raw(method, path, body, operation)
+        if (!response.isSuccess) throw LockerException.fromResponse(operation, response.status, response.body)
+        return response
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://fngw-svc-gc-livefn.ol.epicgames.com"
+        const val DEFAULT_DEPLOYMENT_ID = "62a9473a2dca46b29ccf17577fcf42d7"
+        const val ACTIVE_LOADOUT_GROUP = "/active-loadout-group"
+        const val ITEMS = "/items"
+        const val COSMETIC_PAGE = "/cosmetic-data?limit=100"
+    }
+}
+
+// One cosmetic he owns, from GET /cosmetic-data.
+data class CosmeticItem(
+    val templateId: String,
+    val ownedVariants: List<LockerVariant>
+) {
+    val name: String get() = LockerName.tidy(templateId)
+}
+
+/**
+ * The owned cosmetics, read a page at a time.
+ *
+ * The service answers 100 items per page with a `nextToken`, and it answers 429
+ * with a Retry-After while paging. That is not a failure: the page is read again
+ * after the wait, so a long locker still loads.
+ */
+class LockerCatalog(
+    private val api: LockerApi,
+    private val sleep: (Long) -> Unit = { Thread.sleep(it) },
+    private val maxRetries: Int = MAX_RETRIES
+) {
+
+    /** Every owned cosmetic. */
+    fun all(): List<CosmeticItem> {
+        val items = ArrayList<CosmeticItem>()
+        var token: String? = null
+        val seen = HashSet<String>()
+        var pages = 0
+        while (true) {
+            val page = page(token)
+            items.addAll(page.items)
+            val next = page.nextToken
+            pages++
+            if (next.isNullOrBlank() || !seen.add(next) || pages >= MAX_PAGES) break
+            token = next
+        }
+        return items
+    }
+
+    /** One page, with a 429 retry that honours Retry-After. */
+    fun page(nextToken: String?): CosmeticPage {
+        val path = if (nextToken.isNullOrBlank()) {
+            LockerApi.COSMETIC_PAGE
+        } else {
+            LockerApi.COSMETIC_PAGE + "&nextToken=" + encode(nextToken)
+        }
+        var attempt = 0
+        while (true) {
+            val response = api.raw("GET", path, null, "reading what you own")
+            if (response.status != 429) {
+                if (!response.isSuccess) {
+                    throw LockerException.fromResponse("reading what you own", response.status, response.body)
+                }
+                return parsePage(response.body)
+            }
+            attempt++
+            if (attempt > maxRetries) {
+                throw LockerException.fromResponse("reading what you own", response.status, response.body)
+            }
+            sleep(waitMs(response.header("Retry-After")))
+        }
+    }
+
+    /** The Retry-After value in milliseconds, in seconds or as a date. */
+    fun waitMs(header: String?): Long {
+        val raw = header?.trim().orEmpty()
+        val seconds = raw.toLongOrNull()
+        if (seconds != null) return (seconds * 1000L).coerceIn(0L, MAX_WAIT_MS)
+        val date = runCatching {
+            java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        }.getOrNull()
+        if (date != null) {
+            val ms = date.toInstant().toEpochMilli() - System.currentTimeMillis()
+            return ms.coerceIn(0L, MAX_WAIT_MS)
+        }
+        return DEFAULT_WAIT_MS
+    }
+
+    companion object {
+        const val MAX_RETRIES = 5
+        const val MAX_PAGES = 200
+        const val DEFAULT_WAIT_MS = 2_000L
+        const val MAX_WAIT_MS = 30_000L
+
+        fun parsePage(text: String): CosmeticPage {
+            val root = runCatching { Json.mapOrNull(Json.parse(text)) }.getOrNull()
+                ?: return CosmeticPage(emptyList(), null)
+            val items = Json.listOrNull(root["items"]).orEmpty().mapNotNull { entry ->
+                val item = Json.mapOrNull(entry) ?: return@mapNotNull null
+                val templateId = Json.text(item["templateId"]).orEmpty()
+                if (templateId.isBlank()) return@mapNotNull null
+                CosmeticItem(templateId, readVariants(item["ownedVariants"]) + readVariants(item["variants"]))
+            }
+            return CosmeticPage(items, Json.text(root["nextToken"]))
+        }
+
+        private fun readVariants(raw: Any?): List<LockerVariant> =
+            Json.listOrNull(raw).orEmpty().mapNotNull { entry ->
+                val variant = Json.mapOrNull(entry) ?: return@mapNotNull null
+                val channel = Json.text(variant["channelTag"]) ?: Json.text(variant["channel"]) ?: return@mapNotNull null
+                val tag = Json.text(variant["variantTag"]) ?: Json.text(variant["tag"]) ?: Json.text(variant["active"])
+                if (tag.isNullOrBlank()) return@mapNotNull null
+                LockerVariant(channel, tag)
+            }
+    }
+}
+
+data class CosmeticPage(val items: List<CosmeticItem>, val nextToken: String?)
+
+// utf8 percent-encoding for one path or query value.
+internal fun encode(value: String): String =
+    java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")

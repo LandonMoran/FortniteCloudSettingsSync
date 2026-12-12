@@ -1,0 +1,143 @@
+package com.fortnitecloudsync.locker
+
+import com.fortnitecloudsync.eosparties.EpicUserAgent
+import com.fortnitecloudsync.eosparties.PartyRequest
+import com.fortnitecloudsync.eosparties.PartyResponse
+import com.fortnitecloudsync.eosparties.PartyTransport
+import java.util.Base64
+
+// The EOS Connect token the Locker service accepts.
+//
+// Proven live (2026-12-12, his own account). This is the same two-part grant the
+// party token uses, with a different grant type: the eg1 Epic token is traded
+// for a Connect token that names the Fortnite deployment.
+//
+//   POST https://api.epicgames.dev/auth/v1/oauth/token
+//        Authorization: Basic <base64(clientId:clientSecret)>
+//        Content-Type: application/x-www-form-urlencoded
+//
+//        grant_type=external_auth
+//        &external_auth_type=epicgames_access_token
+//        &external_auth_token=<eg1>
+//        &deployment_id=62a9473a2dca46b29ccf17577fcf42d7
+//        &nonce=_
+//
+// The answer holds access_token, expires_in and features. features names what
+// this token may use, LockerService among them. The token is reused until one
+// minute before expires_in, then minted again.
+class ConnectToken(
+    private val transport: PartyTransport,
+    private val clientId: String,
+    private val clientSecret: String,
+    private val deploymentId: String = FORTNITE_DEPLOYMENT_ID,
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val userAgent: String = EpicUserAgent.VALUE
+) {
+
+    var accessToken: String? = null
+        private set
+
+    var expiresAtMs: Long = 0L
+        private set
+
+    var features: List<String> = emptyList()
+        private set
+
+    /** A token the locker service accepts right now, reused while it is valid. */
+    fun validToken(epicAccessToken: String): String {
+        val current = accessToken
+        if (!current.isNullOrBlank() && nowMs() < expiresAtMs - EXPIRY_MARGIN_MS) return current
+        return request(epicAccessToken)
+    }
+
+    /** Drop the token, so the next call asks for a fresh one. */
+    fun clear() {
+        accessToken = null
+        expiresAtMs = 0L
+        features = emptyList()
+    }
+
+    /** The one request. It is also the call the tests compare byte for byte. */
+    fun request(epicAccessToken: String): String {
+        if (epicAccessToken.isBlank()) {
+            throw LockerException.fromMessage(null, "You are not signed in, so I cannot open your locker.")
+        }
+        val response = try {
+            transport.send(
+                PartyRequest(
+                    method = "POST",
+                    url = baseUrl + TOKEN_PATH,
+                    headers = mapOf(
+                        "Authorization" to "Basic " + basic(clientId, clientSecret),
+                        "Content-Type" to "application/x-www-form-urlencoded",
+                        "Accept" to "application/json",
+                        "User-Agent" to userAgent
+                    ),
+                    body = body(epicAccessToken)
+                )
+            )
+        } catch (e: Exception) {
+            throw LockerException.fromMessage(null, "I could not reach Epic for a locker token. Check your connection.")
+        }
+        if (!response.isSuccess) throw failure(response)
+
+        val token = field(response.body, "access_token")
+            ?: throw LockerException.fromMessage(
+                response.status,
+                "Epic did not give a locker token. Please sign in again."
+            )
+        accessToken = token
+        val seconds = field(response.body, "expires_in")?.toLongOrNull()
+        expiresAtMs = nowMs() + (seconds?.times(1000L) ?: DEFAULT_TWO_HOURS_MS)
+        features = featuresIn(response.body)
+        return token
+    }
+
+    /** The form body, in the order the live call sent it. */
+    fun body(epicAccessToken: String): String =
+        "grant_type=external_auth" +
+            "&external_auth_type=epicgames_access_token" +
+            "&external_auth_token=" + epicAccessToken +
+            "&deployment_id=" + deploymentId +
+            "&nonce=_"
+
+    private fun failure(response: PartyResponse): LockerException {
+        val sentence = when (response.status) {
+            401, 403 -> "Epic refused the locker token. Please sign in again."
+            429 -> "Epic is busy with the locker token. Wait a moment and try again."
+            in 500..599 -> "Epic had a problem with the locker token. Try again in a moment."
+            else -> "Epic refused the locker token. It sent code ${response.status}."
+        }
+        return LockerException(response.status, null, sentence)
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://api.epicgames.dev"
+        const val TOKEN_PATH = "/auth/v1/oauth/token"
+        const val FORTNITE_DEPLOYMENT_ID = "62a9473a2dca46b29ccf17577fcf42d7"
+        const val EXPIRY_MARGIN_MS = 60_000L
+        const val LOCKER_FEATURE = "LockerService"
+        private const val DEFAULT_TWO_HOURS_MS = 7_200_000L
+
+        private fun basic(clientId: String, clientSecret: String): String =
+            Base64.getEncoder().encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8))
+
+        // The answer is flat JSON of strings, numbers and one array of feature
+        // names. These two readers pull what the code needs without a library.
+        fun field(body: String, name: String): String? =
+            Regex("\"" + Regex.escape(name) + "\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)
+                ?: Regex("\"" + Regex.escape(name) + "\"\\s*:\\s*([0-9]+)").find(body)?.groupValues?.get(1)
+
+        fun featuresIn(body: String): List<String> {
+            val at = body.indexOf("\"features\"")
+            if (at < 0) return emptyList()
+            val open = body.indexOf('[', at)
+            val close = body.indexOf(']', at)
+            if (open < 0 || close < open) return emptyList()
+            return Regex("\"([^\"]+)\"").findAll(body.substring(open, close))
+                .map { it.groupValues[1] }
+                .toList()
+        }
+    }
+}

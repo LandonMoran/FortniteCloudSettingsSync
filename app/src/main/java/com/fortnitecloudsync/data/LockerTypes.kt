@@ -1,0 +1,64 @@
+package com.fortnitecloudsync.data
+
+/** One slot group, as the Locker tab speaks it: the label and what is equipped. */
+data class LockerSlotLine(
+    val key: String,
+    val label: String,
+    val equipped: String
+)
+
+/** One owned item in a slot, with its archived flag and whether it has styles. */
+data class LockerItemLine(
+    val templateId: String,
+    val name: String,
+    val archived: Boolean,
+    val hasStyles: Boolean
+)
+
+/** One style choice on an item. */
+data class LockerStyleChoice(val channel: String, val tag: String, val selected: Boolean)
+
+/** One saved preset. */
+data class LockerPresetLine(val index: Int, val name: String)
+
+/** Everything the Locker tab draws. The view model owns it. */
+data class LockerUiState(
+    val loaded: Boolean = false,
+    val busy: Boolean = false,
+    val slots: List<LockerSlotLine> = emptyList(),
+    val presets: List<LockerPresetLine> = emptyList(),
+    // The open slot, when one is open.
+    val openKey: String? = null,
+    val openLabel: String = "",
+    val openEquipped: String = "",
+    // The row inside the open slot: emotes and wraps have more than one.
+    val rows: List<String> = emptyList(),
+    val row: Int = 0,
+    val query: String = "",
+    val items: List<LockerItemLine> = emptyList(),
+    val itemsBusy: Boolean = false,
+    val archivedCount: Int = 0,
+    // The style chooser, when it is open.
+    val stylesFor: String? = null,
+    val stylesForName: String = "",
+    val styles: List<LockerStyleChoice> = emptyList(),
+    val notice: String = "",
+    val noticeId: Long = 0L
+)
+
+/** Every locker action the screen can take. The screen only draws and calls these. */
+data class LockerActions(
+    val load: () -> Unit = {},
+    val refresh: () -> Unit = {},
+    val openSlot: (String) -> Unit = {},
+    val closeSlot: () -> Unit = {},
+    val pickRow: (Int) -> Unit = {},
+    val query: (String) -> Unit = {},
+    val equip: (String) -> Unit = {},
+    val openStyles: (String) -> Unit = {},
+    val chooseStyle: (String, String) -> Unit = { _, _ -> },
+    val closeStyles: () -> Unit = {},
+    val usePreset: (Int) -> Unit = {},
+    val unarchive: (String) -> Unit = {},
+    val unarchiveAll: () -> Unit = {}
+)

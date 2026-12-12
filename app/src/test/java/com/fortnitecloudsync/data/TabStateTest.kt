@@ -7,12 +7,12 @@ import org.junit.Test
 class TabStateTest {
 
     @Test
-    fun there_are_exactly_four_tabs_in_order() {
+    fun there_are_exactly_five_tabs_in_order() {
         assertEquals(
-            listOf("Mode", "Party", "Settings", "Account"),
+            listOf("Mode", "Party", "Locker", "Settings", "Account"),
             ShellTabs.all.map { it.label }
         )
-        assertEquals(4, ShellTabs.all.size)
+        assertEquals(5, ShellTabs.all.size)
     }
 
     @Test

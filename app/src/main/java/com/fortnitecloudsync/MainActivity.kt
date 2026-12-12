@@ -20,6 +20,8 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.LockerActions
+import com.fortnitecloudsync.ui.LockerViewModel
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
 import com.fortnitecloudsync.ui.ShellActions
@@ -46,6 +48,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val viewModel: MainViewModel = viewModel()
                     val state by viewModel.state.collectAsStateWithLifecycle()
+                    val lockerViewModel: LockerViewModel = viewModel()
+                    val lockerState by lockerViewModel.state.collectAsStateWithLifecycle()
                     var showWebLogin by remember { mutableStateOf(false) }
                     var quickSwitchDone by remember { mutableStateOf(false) }
 
@@ -123,6 +127,22 @@ class MainActivity : ComponentActivity() {
                                 wording = { wording -> viewModel.setWording(wording) },
                                 signOut = { viewModel.logout() },
                                 addShortcut = { addHomeScreenShortcut() }
+                            ),
+                            locker = lockerState,
+                            lockerActions = LockerActions(
+                                load = { lockerViewModel.load() },
+                                refresh = { lockerViewModel.refresh() },
+                                openSlot = { key -> lockerViewModel.openSlot(key) },
+                                closeSlot = { lockerViewModel.closeSlot() },
+                                pickRow = { row -> lockerViewModel.pickRow(row) },
+                                query = { text -> lockerViewModel.query(text) },
+                                equip = { id -> lockerViewModel.equip(id) },
+                                openStyles = { id -> lockerViewModel.openStyles(id) },
+                                chooseStyle = { channel, tag -> lockerViewModel.chooseStyle(channel, tag) },
+                                closeStyles = { lockerViewModel.closeStyles() },
+                                usePreset = { index -> lockerViewModel.usePreset(index) },
+                                unarchive = { id -> lockerViewModel.unarchive(id) },
+                                unarchiveAll = { lockerViewModel.unarchiveAll() }
                             )
                         )
                     }
