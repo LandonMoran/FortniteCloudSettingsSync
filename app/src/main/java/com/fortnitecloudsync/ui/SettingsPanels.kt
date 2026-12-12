@@ -39,8 +39,10 @@ import com.fortnitecloudsync.data.Wording
  * The Settings tab: the countdown switch, the game's own settings, the app's
  * settings, the usual mode and the account.
  *
- * Mode and account keep their screens, so nothing was lost when the tab bar
+ * Mode and account keep their own screens, so nothing was lost when the tab bar
  * changed. They open here, with a Back button, and they never cover another tab.
+ *
+ * Every line is written to be heard: the thing first, then its state.
  */
 @Composable
 internal fun SettingsRoot(state: AppState, actions: ShellActions) {
@@ -91,7 +93,7 @@ private fun SettingsSubScreen(title: String, onBack: () -> Unit, content: @Compo
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .semantics { contentDescription = "Back to settings" }
-            ) { Text("Back") }
+            ) { Text("Back to settings") }
             Spacer(Modifier.padding(horizontal = 4.dp))
             Text(
                 title,
@@ -119,7 +121,7 @@ private fun SettingsChoiceTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "Settings",
+            "Settings. Choose where to change things.",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.semantics { heading() }
@@ -128,9 +130,9 @@ private fun SettingsChoiceTab(
         CountdownSwitch()
 
         Text(
-            "Fortnite settings changes the game's own settings. App settings changes " +
-                "how this app speaks and behaves. Your mode switches the mode you use. " +
-                "Account shows your sign-in and the way out.",
+            "Fortnite settings opens the game's own settings editor. App settings changes " +
+                "how this app speaks and behaves. Your mode switches the mode you play. " +
+                "Account holds your sign-in name, the app version and Sign out.",
             style = MaterialTheme.typography.bodyMedium
         )
 
@@ -139,29 +141,35 @@ private fun SettingsChoiceTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .semantics { contentDescription = "Fortnite settings. Open the settings editor." }
-        ) { Text("Fortnite settings") }
+                .semantics {
+                    contentDescription = "Open Fortnite settings. Edit the game's own settings."
+                }
+        ) { Text("Open Fortnite settings") }
         Button(
             onClick = { actions.openSettings(SettingsPane.APP) },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .semantics { contentDescription = "App settings. Choose how the app speaks and behaves." }
-        ) { Text("App settings") }
+                .semantics {
+                    contentDescription = "Open app settings. Choose how the app speaks and behaves."
+                }
+        ) { Text("Open app settings") }
         Button(
             onClick = onMode,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .semantics { contentDescription = "Your mode. Choose the mode you play." }
-        ) { Text("Your mode") }
+                .semantics { contentDescription = "Open your mode. Choose the mode you play." }
+        ) { Text("Open your mode") }
         Button(
             onClick = onAccount,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .semantics { contentDescription = "Account. Your sign-in, version and sign out." }
-        ) { Text("Account") }
+                .semantics {
+                    contentDescription = "Open account. Sign-in name, app version and Sign out."
+                }
+        ) { Text("Open account") }
     }
 }
 
@@ -173,7 +181,7 @@ private fun SettingsChoiceTab(
 private fun CountdownSwitch() {
     val context = LocalContext.current
     var on by remember { mutableStateOf(CountdownSetting.isOn(context)) }
-    val stateWord = if (on) "on" else "off"
+    val stateWord = if (on) "On." else "Off."
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -186,7 +194,7 @@ private fun CountdownSwitch() {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "Say how many players are left in your match, at fixed counts.",
+                "Say how many players are left in your match at fixed counts.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -205,7 +213,7 @@ private fun CountdownSwitch() {
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .semantics {
-                    contentDescription = "Countdown speech"
+                    contentDescription = "Countdown speech. $stateWord"
                     stateDescription = stateWord
                 }
         )
@@ -222,10 +230,10 @@ private fun FortniteSettingsTab(state: AppState, actions: ShellActions) {
     ) {
         TextButton(
             onClick = { actions.openSettings(SettingsPane.CHOICE) },
-            modifier = Modifier.semantics { contentDescription = "Back to the settings list" }
-        ) { Text("Back") }
+            modifier = Modifier.semantics { contentDescription = "Back to settings" }
+        ) { Text("Back to settings") }
         Text(
-            "Fortnite settings",
+            "Fortnite settings. These are your game's own settings.",
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.semantics { heading() }
         )
@@ -240,8 +248,10 @@ private fun FortniteSettingsTab(state: AppState, actions: ShellActions) {
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .semantics { contentDescription = "Edit my Fortnite settings" }
-        ) { Text("Edit my Fortnite settings") }
+                .semantics {
+                    contentDescription = "Open the settings editor. Changes stay a draft until you save."
+                }
+        ) { Text("Open the settings editor") }
         Notice(state.notice)
     }
 }
@@ -257,20 +267,26 @@ private fun AppSettingsTab(state: AppState, actions: ShellActions) {
         item {
             TextButton(
                 onClick = { actions.openSettings(SettingsPane.CHOICE) },
-                modifier = Modifier.semantics { contentDescription = "Back to the settings list" }
-            ) { Text("Back") }
+                modifier = Modifier.semantics { contentDescription = "Back to settings" }
+            ) { Text("Back to settings") }
         }
         item {
             Text(
-                "App settings",
+                "App settings. These are this app's own settings.",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
         }
-        item { SettingLabel("Say the status line when the app opens", onOff(settings.announceStatusOnOpen)) }
+        item {
+            SettingLabel(
+                "Say the status line when the app opens",
+                onOff(settings.announceStatusOnOpen)
+            )
+        }
         item {
             OnOffRow(
-                spoken = "Say the status line when the app opens, ${onOff(settings.announceStatusOnOpen)}",
+                name = "the opening status line",
+                on = settings.announceStatusOnOpen,
                 onClick = { actions.announceOnOpen(!settings.announceStatusOnOpen) }
             )
         }
@@ -282,8 +298,8 @@ private fun AppSettingsTab(state: AppState, actions: ShellActions) {
                     ChoiceButton(
                         text = detail.spoken,
                         selected = settings.resultDetail == detail,
-                        spoken = "Search result detail, ${detail.spoken}" +
-                            if (settings.resultDetail == detail) ", selected" else "",
+                        spoken = "Search result detail. ${detail.spoken}." +
+                            if (settings.resultDetail == detail) " Selected." else "",
                         onClick = { actions.resultDetail(detail) }
                     )
                 }
@@ -295,10 +311,10 @@ private fun AppSettingsTab(state: AppState, actions: ShellActions) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppSettings.PAGE_CHOICES.forEach { size ->
                     ChoiceButton(
-                        text = size.toString(),
+                        text = "$size per page",
                         selected = settings.pageSize == size,
-                        spoken = "Results per page, $size" +
-                            if (settings.pageSize == size) ", selected" else "",
+                        spoken = "Results per page. $size." +
+                            if (settings.pageSize == size) " Selected." else "",
                         onClick = { actions.resultsPerPage(size) }
                     )
                 }
@@ -308,36 +324,49 @@ private fun AppSettingsTab(state: AppState, actions: ShellActions) {
         item { SettingLabel("Ask before switching mode", onOff(settings.askBeforeSwitch)) }
         item {
             OnOffRow(
-                spoken = "Ask before switching mode, ${onOff(settings.askBeforeSwitch)}",
+                name = "the mode switch question",
+                on = settings.askBeforeSwitch,
                 onClick = { actions.askBeforeSwitch(!settings.askBeforeSwitch) }
             )
         }
 
-        item { SettingLabel("Tell me when someone joins or leaves my party", onOff(settings.announceJoinLeave)) }
+        item {
+            SettingLabel(
+                "Tell me when someone joins or leaves my party",
+                onOff(settings.announceJoinLeave)
+            )
+        }
         item {
             OnOffRow(
-                spoken = "Tell me when someone joins or leaves my party, ${onOff(settings.announceJoinLeave)}",
+                name = "party join and leave speech",
+                on = settings.announceJoinLeave,
                 onClick = { actions.announceJoinLeave(!settings.announceJoinLeave) }
             )
         }
 
-        item { SettingLabel("Confirm a switch with a short vibration", onOff(settings.vibrateOnSwitch)) }
+        item {
+            SettingLabel(
+                "Confirm a switch with a short vibration",
+                onOff(settings.vibrateOnSwitch)
+            )
+        }
         item {
             OnOffRow(
-                spoken = "Confirm a switch with a short vibration, ${onOff(settings.vibrateOnSwitch)}",
+                name = "the switch vibration",
+                on = settings.vibrateOnSwitch,
                 onClick = { actions.vibrateOnSwitch(!settings.vibrateOnSwitch) }
             )
         }
 
-        item { SettingLabel("Wording", settings.wording.spoken) }
+        item { SettingLabel("Wording", settings.wording.label) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Wording.entries.forEach { wording ->
                     ChoiceButton(
                         text = wording.label,
                         selected = settings.wording == wording,
-                        spoken = "Wording, ${wording.spoken}" +
-                            if (settings.wording == wording) ", selected" else "",
+                        spoken = "Wording. ${wording.label}." +
+                            if (settings.wording == wording) " Selected." else "",
                         onClick = { actions.wording(wording) }
                     )
                 }
@@ -346,7 +375,8 @@ private fun AppSettingsTab(state: AppState, actions: ShellActions) {
 
         item {
             Text(
-                "Voice and speech rate belong to TalkBack. Change them in Android's TalkBack settings.",
+                "TalkBack speaks with its own voice and speed. Change them in Android's " +
+                    "TalkBack settings.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -354,11 +384,11 @@ private fun AppSettingsTab(state: AppState, actions: ShellActions) {
     }
 }
 
-private fun onOff(value: Boolean): String = if (value) "on" else "off"
+private fun onOff(value: Boolean): String = if (value) "On." else "Off."
 
 @Composable
 private fun SettingLabel(title: String, value: String) {
-    Column(modifier = Modifier.semantics { contentDescription = "$title, $value" }) {
+    Column(modifier = Modifier.semantics { contentDescription = "$title. $value" }) {
         Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         Text(
             value,
@@ -369,12 +399,15 @@ private fun SettingLabel(title: String, value: String) {
 }
 
 @Composable
-private fun OnOffRow(spoken: String, onClick: () -> Unit) {
+private fun OnOffRow(name: String, on: Boolean, onClick: () -> Unit) {
+    val action = if (on) "Turn off $name" else "Turn on $name"
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .semantics { contentDescription = "Change. $spoken" }
-    ) { Text(if (spoken.endsWith("on")) "Turn off" else "Turn on") }
+            .semantics {
+                contentDescription = "$action. Currently ${if (on) "on" else "off"}."
+            }
+    ) { Text(action) }
 }
