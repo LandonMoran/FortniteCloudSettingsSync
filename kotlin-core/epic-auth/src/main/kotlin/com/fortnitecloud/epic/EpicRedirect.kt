@@ -178,8 +178,8 @@ private fun valueAfterKey(text: String, key: String): String? {
 /** Python `json.loads('"' + value + '"')`, falling back to the raw text when it is not JSON. */
 private fun decodeJsonString(value: String): String {
     val wrapped = "\"$value\""
-    val decoded = MiniJson.rawDecode(wrapped, 0)
-    val parsed = decoded?.first
+    val decoded = MiniJson.rawDecode(wrapped, 0) ?: return value
+    val parsed = decoded.first
     if (parsed is String && decoded.second == wrapped.length) return parsed
     return value
 }
