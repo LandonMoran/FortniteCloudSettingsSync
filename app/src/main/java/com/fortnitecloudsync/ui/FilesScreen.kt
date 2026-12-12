@@ -1,6 +1,5 @@
 package com.fortnitecloudsync.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,15 +17,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExitToApp
-import androidx.compose.material.icons.filled.FilePresent
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,9 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -49,13 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import com.fortnitecloudsync.data.model.CloudFile
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,61 +73,32 @@ fun FilesScreen(
     }
 
     if (showSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
-            title = { Text("Edit which settings file?") },
-            text = {
-                Column {
-                    Text(
-                        "Your account keeps a settings file for each platform you play on.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    settingsFiles.forEach { file ->
-                        TextButton(
-                            onClick = {
-                                showSettingsDialog = false
-                                onEditSettings(file.uniqueFilename)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(file.uniqueFilename) }
-                    }
-                }
+        SettingsFilePickerDialog(
+            files = settingsFiles,
+            onEdit = { name ->
+                showSettingsDialog = false
+                onEditSettings(name)
             },
-            confirmButton = {
-                TextButton(onClick = { showSettingsDialog = false }) { Text("Cancel") }
-            }
+            onClose = { showSettingsDialog = false }
         )
     }
 
-    if (showDeleteDialog && state.selectedFile != null) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Confirm Deletion") },
-            text = {
-                Text(
-                    "Are you sure you want to delete '${state.selectedFile.uniqueFilename}'?\n" +
-                    "This action cannot be undone."
-                )
+    val selected = state.selectedFile
+    if (showDeleteDialog && selected != null) {
+        DeleteFileDialog(
+            file = selected,
+            onDelete = {
+                showDeleteDialog = false
+                onDelete(selected)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDelete(state.selectedFile)
-                        showDeleteDialog = false
-                    }
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
-            }
+            onClose = { showDeleteDialog = false }
         )
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Fortnite Cloud Sync") },
+                title = { Text("Your files. From your Epic account.") },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -158,7 +115,7 @@ fun FilesScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Default.Settings, contentDescription = "Edit settings")
+                            Icon(Icons.Default.Settings, contentDescription = "Edit a settings file")
                         }
                     }
                     if (state.isLoading) {
@@ -171,11 +128,11 @@ fun FilesScreen(
                         )
                     } else {
                         IconButton(onClick = onRefresh) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh your file list")
                         }
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.ExitToApp, contentDescription = "Logout")
+                        Icon(Icons.Default.ExitToApp, contentDescription = "Sign out of Epic")
                     }
                 }
             )
@@ -187,7 +144,10 @@ fun FilesScreen(
                         onClick = onDownloadAll,
                         enabled = state.cloudFiles.isNotEmpty() && !state.isLoading
                     ) {
-                        Icon(Icons.Default.CloudDownload, contentDescription = "Download all")
+                        Icon(
+                            Icons.Default.CloudDownload,
+                            contentDescription = "Download every file to this phone"
+                        )
                     }
                     IconButton(
                         onClick = { state.selectedFile?.let { showDeleteDialog = true } },
@@ -195,7 +155,7 @@ fun FilesScreen(
                     ) {
                         Icon(
                             Icons.Default.Delete,
-                            contentDescription = "Delete selected",
+                            contentDescription = "Delete the selected file. Asks first.",
                             tint = if (state.selectedFile != null) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -203,7 +163,7 @@ fun FilesScreen(
                 },
                 floatingActionButton = {
                     FloatingActionButton(onClick = { if (!state.isLoading) onUpload() }) {
-                        Icon(Icons.Default.CloudUpload, contentDescription = "Upload files")
+                        Icon(Icons.Default.CloudUpload, contentDescription = "Upload settings files")
                     }
                 }
             )
@@ -218,29 +178,10 @@ fun FilesScreen(
         ) {
             Spacer(Modifier.height(8.dp))
 
-            // Filter toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        contentDescription = "Hide restricted files, ${if (state.filterRestricted) "on" else "off"}"
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("Hide restricted files", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Filters Switch/UUID files",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = state.filterRestricted,
-                    onCheckedChange = onFilterToggle
-                )
-            }
+            HideRestrictedRow(
+                filterRestricted = state.filterRestricted,
+                onToggle = onFilterToggle
+            )
 
             Divider()
 
@@ -251,13 +192,14 @@ fun FilesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${state.cloudFiles.size} file${if (state.cloudFiles.size != 1) "s" else ""}",
+                    text = "${state.cloudFiles.size} " +
+                        "file${if (state.cloudFiles.size != 1) "s" else ""} in your Epic account",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 state.selectedFile?.let {
                     Text(
-                        text = "Selected: ${it.uniqueFilename}",
+                        text = "Selected file: ${it.uniqueFilename}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -291,7 +233,7 @@ fun FilesScreen(
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "No files found",
+                                    "No files in your Epic account.",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -313,127 +255,9 @@ fun FilesScreen(
 
             Divider()
 
-            // Status log
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            ) {
-                Column(modifier = Modifier.padding(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Status Log",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        CopyLogButton(messages = state.statusMessages)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    LazyColumn(
-                        state = logListState,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        items(state.statusMessages) { message ->
-                            Text(
-                                text = message,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                color = when {
-                                    message.contains("❌") || message.contains("error", ignoreCase = true) -> MaterialTheme.colorScheme.error
-                                    message.contains("✅") || message.contains("succeeded") || message.contains("successful") -> MaterialTheme.colorScheme.primary
-                                    message.contains("⬇️") || message.contains("⬆️") || message.contains("🗑️") -> MaterialTheme.colorScheme.tertiary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                lineHeight = 14.sp
-                            )
-                        }
-                    }
-                }
-            }
+            ActivityLogCard(messages = state.statusMessages, listState = logListState)
 
             Spacer(Modifier.height(4.dp))
-        }
-    }
-}
-
-@Composable
-private fun FileRow(
-    file: CloudFile,
-    isSelected: Boolean,
-    formatSize: (Long) -> String,
-    formatDate: (String?) -> String,
-    onClick: () -> Unit,
-    onDownload: (CloudFile) -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .semantics {
-                contentDescription = "${file.uniqueFilename}, ${formatSize(file.length)}, ${formatDate(file.lastModified)}, ${if (isSelected) "selected" else "tap to select"}"
-            },
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected)
-                MaterialTheme.colorScheme.primaryContainer
-            else
-                MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = if (isSelected) 4.dp else 1.dp
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.FilePresent,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (isSelected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = file.uniqueFilename,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = formatSize(file.length),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = formatDate(file.lastModified),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            // Per-file download — one tap grabs just this file (not all of them).
-            IconButton(onClick = { onDownload(file) }) {
-                Icon(
-                    Icons.Default.Download,
-                    contentDescription = "Download ${file.uniqueFilename}",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
         }
     }
 }
