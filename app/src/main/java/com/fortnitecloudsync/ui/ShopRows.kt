@@ -1,0 +1,214 @@
+package com.fortnitecloudsync.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.fortnitecloudsync.data.ShopActions
+import com.fortnitecloudsync.data.ShopLine
+import com.fortnitecloudsync.data.ShopPart
+import com.fortnitecloudsync.data.ShopPurchaseLine
+import com.fortnitecloudsync.data.ShopUiState
+import com.fortnitecloudsync.data.ShopWording
+
+/** The tab's first line: the shop, then its state. */
+internal fun shopHeading(state: ShopUiState): String = when {
+    state.busy -> "Item shop. Reading the offers from your Epic account."
+    !state.loaded -> "Item shop. Not read yet."
+    else -> {
+        val offers = state.daily.size + state.featured.size
+        if (offers == 1) "Item shop. 1 offer from your Epic account." else "Item shop. $offers offers from your Epic account."
+    }
+}
+
+@Composable
+internal fun ShopLineRow(line: ShopLine, actions: ShopActions) {
+    val price = line.priceText.ifBlank { "No price shown" }
+    val owned = if (line.owned) " You own it." else ""
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable { actions.open(line.offerId) }
+            .semantics { contentDescription = "${line.name}. $price.$owned Open ${line.name}." },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                price + if (line.owned) ". Owned." else "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+internal fun LazyListScope.purchasesSection(state: ShopUiState, actions: ShopActions) {
+    // A running count of the cancel and refund calls, not the Return Tickets.
+    item {
+        Text(
+            ShopWording.cancelled(state.refundsUsed),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics {
+                contentDescription = ShopWording.cancelled(state.refundsUsed)
+            }
+        )
+    }
+    if (state.returnTickets != null) {
+        item {
+            Text(
+                ShopWording.returnTickets(state.returnTickets),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics {
+                    contentDescription = ShopWording.returnTickets(state.returnTickets)
+                }
+            )
+        }
+    }
+    if (state.purchasesBusy) {
+        item { Text("Reading your purchase history.", style = MaterialTheme.typography.bodyMedium) }
+    }
+    if (!state.purchasesBusy && state.purchases.isEmpty()) {
+        item { Text("No purchases yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    items(state.purchases, key = { it.purchaseId }) { purchase ->
+        PurchaseRow(purchase, actions)
+    }
+}
+
+@Composable
+internal fun PurchaseRow(purchase: ShopPurchaseLine, actions: ShopActions) {
+    val spoken = "${purchase.name}. ${purchase.day}. ${purchase.totalText}."
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = spoken },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(purchase.name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "${purchase.day}, ${purchase.totalText}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.size(8.dp))
+            OutlinedButton(
+                onClick = { actions.askRefund(purchase.purchaseId) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = "Refund ${purchase.name} for ${purchase.totalText}. " +
+                            "Asks you to confirm first."
+                    }
+            ) { Text("Refund ${purchase.name}") }
+        }
+    }
+}
+
+/** The second press for a buy. Nothing is sent before its Buy button. */
+@Composable
+internal fun BuyConfirmDialog(state: ShopUiState, actions: ShopActions) {
+    val question = "Buy ${state.openName} for ${state.openPriceText}?"
+    AlertDialog(
+        onDismissRequest = actions.cancelBuy,
+        title = {
+            Text(
+                question,
+                modifier = Modifier.semantics {
+                    contentDescription = question
+                    liveRegion = LiveRegionMode.Assertive
+                }
+            )
+        },
+        text = {
+            Text(
+                "This is the last question. Buy completes the purchase. " +
+                    "Keep browsing stops it.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = actions.confirmBuy,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = "Buy ${state.openName} for " +
+                            "${state.openPriceText}. $question"
+                    }
+            ) { Text("Buy ${state.openName} for ${state.openPriceText}") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = actions.cancelBuy,
+                modifier = Modifier.semantics { contentDescription = "Keep browsing. $question" }
+            ) { Text("Keep browsing") }
+        }
+    )
+}
+
+/** The one question a refund asks. */
+@Composable
+internal fun RefundDialog(purchase: ShopPurchaseLine, actions: ShopActions) {
+    val question = "Refund ${purchase.name} for ${purchase.totalText}?"
+    AlertDialog(
+        onDismissRequest = actions.cancelRefund,
+        title = {
+            Text(
+                question,
+                modifier = Modifier.semantics {
+                    contentDescription = question
+                    liveRegion = LiveRegionMode.Assertive
+                }
+            )
+        },
+        text = {
+            Text(
+                "The V-Bucks return to your balance when you refund ${purchase.name}. " +
+                    "Refund completes it. Keep ${purchase.name} stops it.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = actions.confirmRefund,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "Refund ${purchase.name}. $question" }
+            ) { Text("Refund ${purchase.name}") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = actions.cancelRefund,
+                modifier = Modifier.semantics {
+                    contentDescription = "Keep ${purchase.name}. $question"
+                }
+            ) { Text("Keep ${purchase.name}") }
+        }
+    )
+}
