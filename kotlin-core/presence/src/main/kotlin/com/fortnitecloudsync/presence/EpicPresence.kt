@@ -3,63 +3,50 @@ package com.fortnitecloudsync.presence
 // Every fixed value the presence module uses, in one place, so a test can compare
 // a request against the same constant the app sends.
 //
-// Where each value comes from:
+// Where each value comes from: proven live on his own account at 00:50 in a
+// Reload Solo match, 2026-12-12.
 //
-// * the two token calls and the scope: proven live on his own account, 2026-12-12.
-//   The exchange code is traded for an EOS token whose `scope` field reads
-//   `basic_profile friends_list offline_access presence`. Every earlier token in
-//   this app left `scope` out, so Epic granted `basic_profile` only, and presence
-//   was refused.
-// * the deployment id: Fortnite's EOS deployment. The same one the party module uses.
-// * the REST presence address: the only documented read path, from
-//   FortniteEndpointsDocumentation/EpicGames/PresenceService/Presence/GetPresence.md.
-//   It sits on the old presence host with namespace `_`, not on api.epicgames.dev.
-// * the socket: the shape he recorded by hand. The STOMP frame bodies below are
-//   still unproven against the live service; see Stomp.kt.
+// The EOS token from `api.epicgames.dev` is never accepted by the presence
+// service. The presence service needs the root permission
+// `presence:_:{accountId} READ`, and only the `egs-desktop-mac` client holds it.
+// Game clients hold `presence:Fortnite:fn:batch`, `presence:*:{accountId}:lastOnline`
+// and subscriptions only, which is why every earlier token got 403.
 object EpicPresence {
 
     const val FORTNITE_DEPLOYMENT_ID = "62a9473a2dca46b29ccf17577fcf42d7"
 
-    // fortnitePCGameClient, the same public client the party module exchanges with.
-    const val FORTNITE_CLIENT_ID = "ec684b8c687f479fadea3cb2ad83f5c6"
-    const val FORTNITE_CLIENT_SECRET = "e1f31c211f28413186262d37a13fc84d"
+    // egs-desktop-mac. The one client kind with the root presence read permission.
+    const val EGS_DESKTOP_MAC_CLIENT_ID = "c85f4c6238b04d3399bc0080e83b83fb"
+    const val EGS_DESKTOP_MAC_CLIENT_SECRET = "b774e207-6a46-4238-ae70-1dcd49b161d7"
 
-    // Exactly the three scopes he proved. `presence` is the one that matters, and
-    // `offline_access` comes back on its own.
-    const val PRESENCE_SCOPE = "basic_profile friends_list presence"
-
-    // The host he proved the exchange against. It is not prod03, which the party
-    // token code uses; this module sends the address from his live run.
+    // The exchange code comes from prod, the token from prod03. Both are part of
+    // the proven sequence, so both are fixed here.
     const val ACCOUNT_BASE_URL = "https://account-public-service-prod.ol.epicgames.com"
-    const val TOKEN_BASE_URL = "https://api.epicgames.dev"
+    const val TOKEN_BASE_URL = "https://account-public-service-prod03.ol.epicgames.com"
 
     const val EXCHANGE_PATH = "/account/api/oauth/exchange"
-    const val TOKEN_PATH = "/epic/oauth/v2/token"
+    const val TOKEN_PATH = "/account/api/oauth/token"
 
-    // The documented read path. Its permission is `presence:_:{accountId} READ`,
-    // which an EOS deployment token may not hold, so the reader treats a refusal
-    // here as "no REST answer" and falls to the socket.
-    const val LEGACY_PRESENCE_BASE_URL = "https://presence-public-service-prod.ol.epicgames.com"
-    const val LEGACY_PRESENCE_NAMESPACE = "_"
+    // The read that answers 200. Namespace `_` is the launcher namespace, and both
+    // circles are asked for: the app reads only the `self` circle.
+    const val PRESENCE_BASE_URL = "https://presence-public-service-prod.ol.epicgames.com"
+    const val PRESENCE_NAMESPACE = "_"
+    const val PRESENCE_CIRCLES = "circle=self&circle=friends"
 
-    // Epic Connect, the STOMP endpoint that pushes presence updates.
-    const val CONNECT_URL = "wss://connect.epicgames.dev"
-    const val CONNECT_HOST = "connect.epicgames.dev"
-    // The destination is the deployment id, then /account/, then the account id.
-    fun connectDestination(deploymentId: String, accountId: String): String =
-        deploymentId + "/account/" + accountId
-
-    const val UPDATE_TYPE = "presence.v1.UPDATE"
-
-    // The prop that holds the number of players left. Both spellings are read:
-    // the EOS presence record carries `Event_PlayersAlive` with a typed string
-    // value like `s4`, and the older XMPP form carried `Event_PlayersAlive_s`.
-    // fnbr.js, rebootpy and fortnitepy all read one of these two names.
+    // The prop that holds the number of players left. Both spellings are read: the
+    // EOS presence record carries `Event_PlayersAlive` with a typed value like
+    // `s49`, and the older XMPP form carried `Event_PlayersAlive_s`.
     const val PROP_PLAYERS_ALIVE = "Event_PlayersAlive"
     const val PROP_PLAYERS_ALIVE_LEGACY = "Event_PlayersAlive_s"
+    // The human name of what the player is doing, such as `AthenaGameWithPlayers`.
+    const val PROP_RICH_PRESENCE = "RichPresence"
 
+    // An exchange code lives 299 seconds. It is minted right before the token call.
+    const val EXCHANGE_CODE_SECONDS = 299L
     // Refresh a minute early, so a read never races the expiry.
     const val EXPIRY_MARGIN_MS = 60_000L
+    // Epic's usual token life when a reply leaves expires_in out.
+    const val DEFAULT_TOKEN_SECONDS = 7_200L
 }
 
 /**
@@ -96,9 +83,6 @@ class PresenceException(
 /**
  * `application/x-www-form-urlencoded`, the way a browser form body is written:
  * a space becomes `+`, and only the bytes that are not safe are escaped.
- *
- * The live token call sent `scope=basic_profile+friends_list+presence`, and this
- * encoder produces exactly that.
  */
 internal object Form {
 
