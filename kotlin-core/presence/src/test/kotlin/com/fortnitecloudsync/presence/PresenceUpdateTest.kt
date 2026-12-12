@@ -8,77 +8,75 @@ import org.junit.Test
 
 class PresenceUpdateTest {
 
-    @Test
-    fun theRecordedUpdateGivesFourPlayers() {
-        val record = PresenceUpdate.parseMessage(Fixtures.text("presence_update.json"))
-
-        assertEquals(ACCOUNT, record?.accountId)
-        assertEquals(4, record?.playersLeft)
-        assertEquals(true, record?.namespaceMatched)
+    private fun props(): Map<String, Any?> {
+        // The props of the self entry in the recorded payload.
+        val root = com.fortnitecloudsync.eosparties.Json.parse(Fixtures.text("presence_now.json"))
+        val circles = root as List<*>
+        val self = circles.first() as Map<*, *>
+        val presence = (self["presences"] as List<*>).first() as Map<*, *>
+        val entry = (presence["perNs"] as List<*>).first() as Map<*, *>
+        @Suppress("UNCHECKED_CAST")
+        return entry["props"] as Map<String, Any?>
     }
 
     @Test
-    fun anUpdateWithoutThePropHasNoNumber() {
-        val body = Fixtures.text("presence_update.json").replace("\"Event_PlayersAlive\":\"s4\",", "")
-        val record = PresenceUpdate.parseMessage(body)
-
-        assertEquals(ACCOUNT, record?.accountId)
-        assertNull(record?.playersLeft)
+    fun theRecordedPropsGiveFortyNinePlayers() {
+        assertEquals(49, PresenceUpdate.playersAlive(props()))
     }
 
     @Test
-    fun aPartySizeIsNeverReadAsPlayersLeft() {
-        // The two names that look like a count but are not one.
-        val body = Fixtures.text("presence_update.json")
-            .replace("\"Event_PlayersAlive\":\"s4\",", "")
-            .replace("\"Event_PartySize\":\"s2\"", "\"Event_PartySize\":\"s9\"")
-            .replace("\"Event_PartyMaxSize\":\"s16\"", "\"ServerPlayerCount\":\"s88\"")
-        assertNull(PresenceUpdate.parseMessage(body)?.playersLeft)
+    fun theConsoleClientPublishesTheNumber() {
+        // EOS_Platform is XBL in the recorded payload: the Xbox client sends it.
+        assertEquals("XBL", PresenceUpdate.typedText(props()["EOS_Platform"]))
+        assertEquals("AthenaGameWithPlayers", PresenceUpdate.typedText(props()[EpicPresence.PROP_RICH_PRESENCE]))
+        assertEquals(true, PresenceUpdate.typedBool(props()["IsInZone"]))
+        assertEquals("Playlist_RopeSmileSolo", PresenceUpdate.typedText(props()["GamePlaylistName"]))
     }
 
     @Test
-    fun typedValuesAreRead() {
-        assertEquals(4, PresenceUpdate.typedInt("s4"))
-        assertEquals(4, PresenceUpdate.typedInt("i4"))
-        assertEquals(4, PresenceUpdate.typedInt("4"))
-        assertEquals(4, PresenceUpdate.typedInt(4L))
-        assertEquals(12, PresenceUpdate.typedInt(" s12 "))
+    fun theTypePrefixIsStripped() {
+        assertEquals(49, PresenceUpdate.typedInt("s49"))
+        assertEquals(49, PresenceUpdate.typedInt("i49"))
+        assertEquals(49, PresenceUpdate.typedInt("49"))
+        assertEquals(49, PresenceUpdate.typedInt(49L))
+        assertEquals("AthenaGameWithPlayers", PresenceUpdate.typedText("sAthenaGameWithPlayers"))
+        assertEquals("AthenaGameWithPlayers", PresenceUpdate.typedText("AthenaGameWithPlayers"))
+        assertEquals(true, PresenceUpdate.typedBool("btrue"))
+        assertEquals(false, PresenceUpdate.typedBool("bfalse"))
         assertNull(PresenceUpdate.typedInt("m{\"players\":4}"))
-        assertNull(PresenceUpdate.typedInt("btrue"))
+        assertNull(PresenceUpdate.typedText("m{\"players\":4}"))
+        assertNull(PresenceUpdate.typedBool("m{\"in\":true}"))
         assertNull(PresenceUpdate.typedInt(""))
         assertNull(PresenceUpdate.typedInt("-1"))
         assertNull(PresenceUpdate.typedInt(null))
     }
 
     @Test
-    fun theLegacyPropNameIsReadToo() {
-        val props = mapOf<String, Any?>("Event_PlayersAlive_s" to "0")
-        assertEquals(0, PresenceUpdate.playersAlive(props))
-    }
-
-    @Test
-    fun anotherMessageTypeIsNotPresence() {
-        assertNull(
-            PresenceUpdate.parseMessage("""{"type":"party.v1.UPDATE","payload":{"accountId":"$ACCOUNT"}}""")
+    fun aPartySizeIsNeverReadAsPlayersLeft() {
+        // Three counts that are not the players-left number.
+        val props = mapOf<String, Any?>(
+            "Event_PartySize" to "s4",
+            "Event_PartyMaxSize" to "s16",
+            "Event_PartiesAlive" to "s24"
         )
+        assertNull(PresenceUpdate.playersAlive(props))
     }
 
     @Test
-    fun aMessageWithNoNamespaceHasNoNumber() {
-        val body = """{"type":"presence.v1.UPDATE","payload":{"accountId":"$ACCOUNT",""" +
-            """"perNs":[{"ns":"a1b2c3d4e5f64789a0b1c2d3e4f56789","props":{"Event_PlayersAlive":"s4"}}]}}"""
-        val record = PresenceUpdate.parseMessage(body)
+    fun theLegacyPropNameIsReadToo() {
+        assertEquals(0, PresenceUpdate.playersAlive(mapOf("Event_PlayersAlive_s" to "0")))
+    }
 
-        assertEquals(ACCOUNT, record?.accountId)
-        assertFalse(record!!.namespaceMatched)
+    @Test
+    fun anotherGameNamespaceHasNoNumber() {
+        val presence = mapOf<String, Any?>(
+            "accountId" to ACCOUNT,
+            "perNs" to listOf(mapOf("ns" to "a1b2c3d4e5f64789a0b1c2d3e4f56789", "props" to mapOf("Event_PlayersAlive" to "s4")))
+        )
+        val record = PresenceUpdate.parsePresence(presence)
+
+        assertFalse(record.namespaceMatched)
         assertNull(record.playersLeft)
-    }
-
-    @Test
-    fun aMessageWithNoTypeIsAcceptedWhenItCarriesThePayload() {
-        val body = """{"payload":{"accountId":"$ACCOUNT","perNs":[{"ns":"$DEPLOYMENT",""" +
-            """"props":{"Event_PlayersAlive":"s3"}}]}}"""
-        assertEquals(3, PresenceUpdate.parseMessage(body)?.playersLeft)
     }
 
     @Test
@@ -86,7 +84,7 @@ class PresenceUpdateTest {
         assertNull(PlayersLeftSpeech.line(null))
         assertEquals("0 players left", PlayersLeftSpeech.line(0))
         assertEquals("1 player left", PlayersLeftSpeech.line(1))
-        assertEquals("7 players left", PlayersLeftSpeech.line(7))
-        assertTrue(PresenceUpdate.isUpdateType("presence.v1.UPDATE"))
+        assertEquals("49 players left", PlayersLeftSpeech.line(49))
+        assertTrue(PresenceUpdate.playersAlive(props())!! > 0)
     }
 }
