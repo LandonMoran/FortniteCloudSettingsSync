@@ -70,9 +70,18 @@ class AuthRepository {
         }
     }
 
+    /**
+     * Python's `verify_token`: the one call that proves a token still works.
+     *
+     * The token comes from [Session] and is handed to the sign-in object first, because
+     * Python checks the same `AUTH` object it signs in with. Without that hand-over the
+     * verifier sees an empty session and always answers false.
+     */
     suspend fun verifyToken(): Boolean = withContext(Dispatchers.IO) {
+        val token = accessToken?.takeIf { it.isNotBlank() } ?: return@withContext false
+        runCatching { AppBackend.restoreSession(token, accountId, null) }
         try {
-            accessToken != null && AppBackend.verifyToken()
+            AppBackend.verifyToken()
         } catch (_: Exception) {
             false
         }
