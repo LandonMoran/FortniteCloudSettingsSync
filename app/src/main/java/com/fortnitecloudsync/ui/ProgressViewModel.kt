@@ -44,7 +44,7 @@ class ProgressViewModel(application: Application) : AndroidViewModel(application
     private fun token(): String? {
         val epic = Session.epicToken()
         if (epic.isNullOrBlank()) {
-            speak(Session.lastFailureSentence() ?: "Please sign in again.")
+            speak(Session.lastFailureSentence() ?: "Not signed in. Sign in to read your progress.")
             return null
         }
         return epic
@@ -57,7 +57,7 @@ class ProgressViewModel(application: Application) : AndroidViewModel(application
 
     fun refresh() {
         val account = Session.accountId() ?: run {
-            speak("Please sign in again.")
+            speak("Not signed in. Sign in to read your progress.")
             return
         }
         _state.value = _state.value.copy(busy = true)
@@ -70,7 +70,7 @@ class ProgressViewModel(application: Application) : AndroidViewModel(application
             val fresh = withContext(Dispatchers.IO) { AthenaQuery.read(transport, bearer, account) }
             if (fresh == null) {
                 _state.value = _state.value.copy(busy = false)
-                speak("Your progress could not be read. Check your connection.")
+                speak("Epic sent no progress. Check your connection, then refresh progress again.")
                 return@launch
             }
             progress = fresh
@@ -114,12 +114,12 @@ class ProgressViewModel(application: Application) : AndroidViewModel(application
         val quest: QuestProgress? = quest(templateId)
         val row = _state.value.quests.firstOrNull { it.templateId == templateId }
         if (quest == null && row == null) {
-            speak("I could not find that quest.")
+            speak("That quest is not in your profile. Refresh your quests.")
             return
         }
         val words = text.cached(templateId)
         val description = words?.description.orEmpty().ifBlank {
-            "$templateId. No description could be read."
+            "No description came from Epic for this quest."
         }
         val expiry = quest?.expiry.orEmpty().ifBlank { row?.expiry.orEmpty() }
         speak(if (expiry.isBlank()) description else "$description Expires $expiry.")

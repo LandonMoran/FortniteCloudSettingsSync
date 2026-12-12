@@ -52,7 +52,11 @@ fun ProgressTab(state: ProgressUiState, actions: ProgressActions) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (state.busy) "Reading your progress." else "Progress",
+                    if (state.busy) {
+                        "Your progress. Reading."
+                    } else {
+                        "Your progress. Level and wins from your Epic account."
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -68,7 +72,7 @@ fun ProgressTab(state: ProgressUiState, actions: ProgressActions) {
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Refresh")
+                    Text("Refresh progress")
                 }
             }
         }
