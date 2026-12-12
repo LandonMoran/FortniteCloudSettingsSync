@@ -44,24 +44,24 @@ fun CopyLogButton(
         onClick = {
             val fullLog = messages.joinToString("\n")
             clipboardManager?.setPrimaryClip(
-                ClipData.newPlainText("Fortnite Sync Log", fullLog)
+                ClipData.newPlainText("Fortnite Manager status log", fullLog)
             )
-            Toast.makeText(context, "Log copied to clipboard", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "The status log is on the clipboard.", Toast.LENGTH_SHORT).show()
         },
         modifier = modifier
             .heightIn(min = 48.dp)
             .semantics {
-                contentDescription = "Copy log to clipboard"
+                contentDescription = "Copy the whole status log to the clipboard"
                 role = Role.Button
             },
         contentPadding = PaddingValues(horizontal = 12.dp)
     ) {
         Icon(
             Icons.Default.ContentCopy,
-            contentDescription = "Copy",
+            contentDescription = null,
             modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(8.dp))
-        Text("Copy Log", fontSize = 13.sp)
+        Text("Copy the status log", fontSize = 13.sp)
     }
 }
