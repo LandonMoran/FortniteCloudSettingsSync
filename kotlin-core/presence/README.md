@@ -1,83 +1,68 @@
 # `:presence` — how many players are left
 
 This module reads Epic presence for one account and returns one number: the
-players alive in the owner's own match. It is a read-only module. It never sends
-PATCH or DELETE, never signs in as a second account, and never sends a password.
+players alive in the owner's own match. It is read-only. It never sends PATCH or
+DELETE, never signs in as a second account, never sends a password, and never uses
+its token for party, storefront or profile calls.
 
-## The proven part
+## Why the EOS token was removed
 
-Proven live on his own account, 2026-12-12:
+The token from `api.epicgames.dev` is never accepted by the presence service. That
+service needs the root permission `presence:_:{accountId} READ`, and the game
+clients do not hold it. They hold `presence:Fortnite:fn:batch`,
+`presence:*:{accountId}:lastOnline` and subscriptions only, which is why every
+earlier attempt got 403. The socket never delivered presence either, so that path
+is deleted.
+
+## The proven sequence
+
+Proven live on his own account at 00:50 in a Reload Solo match, 2026-12-12:
 
 ```
 GET https://account-public-service-prod.ol.epicgames.com/account/api/oauth/exchange
-Authorization: Bearer <existing session token>
--> {"expiresInSeconds":299,"code":"<32 hex>"}
+Authorization: Bearer <eg1 session token>
+-> {"expiresInSeconds":299,"code":"<32 hex>","creatingClientId":"..."}
 
-POST https://api.epicgames.dev/epic/oauth/v2/token
-Authorization: Basic <base64(ec684b8c687f479fadea3cb2ad83f5c6:e1f31c211f28413186262d37a13fc84d)>
+POST https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token
+Authorization: basic <base64(c85f4c6238b04d3399bc0080e83b83fb:b774e207-6a46-4238-ae70-1dcd49b161d7)>
 Content-Type: application/x-www-form-urlencoded
 
-grant_type=exchange_code
-&exchange_code=<code>
-&deployment_id=62a9473a2dca46b29ccf17577fcf42d7
-&token_type=epic_id
-&scope=basic_profile+friends_list+presence
+grant_type=exchange_code&exchange_code=<code>
 
--> "scope":"basic_profile friends_list offline_access presence"
+-> {"access_token":"eg1~...","account_id":"...","expires_in":...}
+
+GET https://presence-public-service-prod.ol.epicgames.com
+    /presence/api/v1/_/{accountId}/presence?circle=self&circle=friends
+Authorization: Bearer <new eg1 token>
+-> 200
 ```
 
-The `scope` field is the fix. Every earlier token in this app left it out, so Epic
-granted `basic_profile` only, and presence was refused. `token_type=epic_id` is
-part of the proven call too.
+The client is `egs-desktop-mac`. The exchange code lives 299 seconds, so
+`PresenceAuth` mints one right before the token call and never stores it. The
+token is kept with its `expires_in` and renewed one minute early.
 
-`EosPresenceAuth` keeps the token and its expiry, and mints a new one from the
-session token when it is within one minute of expiry. A test pins the two request
-shapes byte for byte (`src/test/resources/presence/*_request.txt`).
+`token_type` is not needed; the proved call has two fields only.
 
-## The players-left prop
+## The answer
 
-`Event_PlayersAlive` is the prop. Its value is an Epic typed string, so `s4` is
-four players; `i4` and a plain `4` are read as well. `Event_PlayersAlive_s` is the
-older name and is read too. Source: the documented presence record in
-FortniteEndpointsDocumentation (`"Event_PlayersAlive":"s4"`), and the parsers in
-fnbr.js and rebootpy, which strip the first character and read the rest.
+An array of circles. The app uses the `self` circle, its first `presences[]`
+entry, then the `perNs[]` entry whose `ns` is
+`62a9473a2dca46b29ccf17577fcf42d7`, then `props`:
 
-**Not proven:** that an Xbox client sends this prop. The one recorded payload with
-the prop has `EOS_Platform: "WIN"`. No source shows a console capture either way.
-The app therefore shows nothing when the prop is absent, and never falls back to
-`FortPartySize`, `Event_PartySize` or a total player count.
+* `Event_PlayersAlive` = `"s49"`, then `"s47"` in the same match;
+* `RichPresence` = `sAthenaGameWithPlayers`, and `sAthenaLobby` when the match ends;
+* `GamePlaylistName` = `sPlaylist_RopeSmileSolo`;
+* `IsInZone` = `btrue` in the match, `bfalse` after it.
 
-## The read path
+The first character of a prop is the type prefix: `s` text, `i` int, `b` bool,
+`m` map. The prefix is stripped. A match count is a typed string, so `s49` gives
+49.
 
-Two attempts, in this order.
+The console client is the Xbox client, and it publishes `Event_PlayersAlive` with
+`EOS_Platform` = `XBL`. So the prop is not PC-only.
 
-1. **REST, the documented route.**
-   `GET https://presence-public-service-prod.ol.epicgames.com/presence/api/v1/_/{accountId}/presence?circle=self`
-   with `Authorization: Bearer <EOS token>`. Its permission is
-   `presence:_:{accountId} READ`, which an EOS deployment token may not hold, so a
-   refusal here is expected.
-
-2. **Epic Connect, the socket.**
-   `wss://connect.epicgames.dev` with `Authorization: Bearer <EOS token>`,
-   `Epic-Connect-Device-Id:` (empty) and `Epic-Connect-Protocol: stomp`. Then a
-   STOMP CONNECT, then SUBSCRIBE to
-   `62a9473a2dca46b29ccf17577fcf42d7/account/{accountId}`. A `presence.v1.UPDATE`
-   message holds `payload.accountId` and `payload.perNs[]`; the entry whose `ns` is
-   the deployment id holds `props.Event_PlayersAlive`.
-
-**No EOS REST read path exists.** There is no `/presence/query`,
-`/presence/self` or `/presence/subscriptions` route on `api.epicgames.dev`: his
-probes got 405 `errors.com.epicgames.social.presence.method_not_allowed`, which
-proves the namespace exists and those paths do not. `GET .../{deploymentId}/{accountId}/presence?circle=self`
-gave 404 `errors.com.epicgames.social.presence.not_found` (numeric code 24002) for
-him and six friends. The only documented reads on that host are the record write
-(`PATCH`) and `last-online`. So the socket is the real route, and REST stays as one
-cheap try in case the new scope makes it work.
-
-**Unproven:** the exact STOMP CONNECT headers. He recorded CONNECT and SUBSCRIBE
-but not the header lines, so the frames here are the smallest legal STOMP 1.2
-request with no login or passcode. If Epic rejects them, that is the first thing to
-change.
+`Event_PartySize`, `Event_PartyMaxSize` and `Event_PartiesAlive` are not read as
+players left. Nothing falls back to a party size or a total player count.
 
 ## The check he can run
 
@@ -86,8 +71,7 @@ EPIC_SESSION_TOKEN='eg1~...' EPIC_ACCOUNT_ID='...' python3 kotlin-core/presence/
 ```
 
 It prints only the granted `scope` line, then the presence JSON. Reasons go to
-stderr. 12 offline tests cover the form body, the handshake headers, the WebSocket
-frames and the STOMP frames:
+stderr, and the players-left count is repeated there for a quick read.
 
 ```
 cd kotlin-core/presence/tools && python3 -m unittest
@@ -98,3 +82,9 @@ cd kotlin-core/presence/tools && python3 -m unittest
 ```
 gradle -p kotlin-core :presence:test
 ```
+
+The request tests compare the exact bytes: the exchange URL and its one header,
+the prod03 token URL with the `basic` credential and the two-field body in order,
+and the presence URL with both circles. The payload tests cover the `s`/`i`/`b`/`m`
+prefixes, a lobby record with no number, another game's namespace, and a friends
+circle whose number must never be read.
