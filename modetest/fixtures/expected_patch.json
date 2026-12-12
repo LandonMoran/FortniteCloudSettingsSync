@@ -1,0 +1,10 @@
+{
+  "member_revision": 7,
+  "body": {
+    "delete": [],
+    "revision": 7,
+    "update": {
+      "Default:MatchmakingInfo_j": "{\"MatchmakingInfo\": {\"islandSelection\": {\"island\": \"{\\\"LinkId\\\": \\\"playlist_defaultsquad\\\", \\\"playlistVersion\\\": -1, \\\"MatchmakingSettingsV2\\\": {\\\"BuildMode\\\": \\\"BR\\\", \\\"TeamSize\\\": 4, \\\"SquadFill\\\": \\\"Fill\\\", \\\"Ranked\\\": true, \\\"Region\\\": \\\"NAE\\\", \\\"bAllowJoinInProgress\\\": true}}\", \"timestamp\": 1796967120, \"matchmakingId\": \"ABCDEF0123456789ABCDEF0123456789\", \"bUsingGracefulUpgrade\": true}, \"readyStatus\": \"NotReady\", \"result\": \"None\", \"bIsEligible\": true, \"bHasOwnerStartedMM\": false, \"currentIsland\": \"1111-1111-1111\", \"playlistVersion\": -1}}"
+    }
+  }
+}
