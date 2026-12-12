@@ -1,0 +1,247 @@
+"""A local fake Fortnite party service for the live tests.
+
+It answers the party routes on 127.0.0.1: the user read, the member meta
+write, the party write and the member removal. Nothing here talks to Epic.
+
+The member record copies the real race: when the client rejoins, it writes its
+own link and its own timestamp. It keeps our link only when our timestamp is
+one second ahead of the one it wrote. The ``rewrite_*`` scenarios model that.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+PREFIX = "/party/api/v1/Fortnite"
+
+ACCOUNT_ID = "5f38c3127c8f44f9b59ae33b095d60b0"
+PARTY_ID = "party-1"
+FRIEND_ID = "friend-1"
+
+ACCESS = "eg1~mock-access-token-000000000000000000"
+
+# What the tool asks for, and what the client keeps on its own.
+TARGET = "playlist_nobuildbr_solo"
+OWN_LINK = "playlist_blastberrynobuildsolo"
+
+# The timestamp the client writes when it rejoins.
+CLIENT_TIME = "2026-12-11T00:00:05.000Z"
+
+STAMP = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
+def parse(text):
+    return datetime.strptime(text, STAMP).replace(tzinfo=timezone.utc)
+
+
+def stamp(moment) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+class MockParty:
+    """A tiny party service with one account and one party."""
+
+    def __init__(self, scenario: str = "success") -> None:
+        self.scenario = scenario
+        self.link = OWN_LINK
+        self.when = parse(CLIENT_TIME)
+        self.removed = False
+        self.gets_since_removal = 0
+        self.member_revision = 2
+        self.party_revision = 5
+        self.member_patches = 0
+        self.party_patches = 0
+        self.deletes = 0
+        self.bumped = False
+        self.requests: list = []
+        self._server = None
+
+    # -- setup ------------------------------------------------------------
+    def start(self) -> "MockParty":
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        threading.Thread(target=self._server.serve_forever,
+                         kwargs={"poll_interval": 0.02}, daemon=True).start()
+        return self
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+
+    @property
+    def base(self) -> str:
+        host, port = self._server.server_address
+        return f"http://{host}:{port}"
+
+    def writes(self) -> list:
+        return [row for row in self.requests if row["method"] != "GET"]
+
+    def member_writes(self) -> list:
+        return [row for row in self.requests
+                if row["method"] == "PATCH" and row["path"].endswith("/meta")]
+
+    # -- state ------------------------------------------------------------
+    def _connection(self) -> dict:
+        kind = {"matchmaking": "MATCHMAKING", "in_match": "IN_MATCH"}.get(
+            self.scenario, "PARTY")
+        connection = {"type": kind}
+        if self.scenario == "in_match":
+            connection["match_id"] = "match-1"
+        return connection
+
+    def _member(self) -> dict:
+        info = {
+            "MatchmakingSettingsV1": {"allowJoinInProgress": True, "crossplay": True},
+            "Session": {"sessionId": "session-1", "buildId": "build-1"},
+            "islandSelection": {"island": {"LinkId": self.link}},
+            "matchmakingId": "A" * 32,
+        }
+        if self.when is not None:
+            info["timestamp"] = stamp(self.when)
+        return {
+            "account_id": ACCOUNT_ID,
+            "revision": self.member_revision,
+            "meta": {"Default:MatchmakingInfo_j": json.dumps(info)},
+        }
+
+    def _party(self) -> dict:
+        members = [self._member()]
+        if self.scenario == "two_member" and not self.removed:
+            members.append({"account_id": FRIEND_ID, "revision": 1, "meta": {}})
+        return {
+            "id": PARTY_ID,
+            "revision": self.party_revision,
+            "config": {"revision": 5, "join_info": {"connection": self._connection()}},
+            "members": members,
+            "applicants": [],
+            "invites": [],
+        }
+
+    # -- endpoints --------------------------------------------------------
+    def _user(self):
+        if self.removed and self.scenario == "no_rejoin":
+            # The client never comes back.
+            return 200, {"current": [], "pending": []}
+        if self.removed:
+            self.gets_since_removal += 1
+            if self.gets_since_removal == 1 and self.scenario.startswith("rewrite"):
+                # The client rejoined with its own link and its own timestamp.
+                self.link = OWN_LINK
+                self.when = parse(CLIENT_TIME)
+            if self.gets_since_removal <= 2:
+                return 200, {"current": [], "pending": []}
+        payload = {"current": [self._party()], "pending": []}
+        if self.scenario == "stale_once" and not self.bumped:
+            # Another client write lands between our read and our write.
+            self.bumped = True
+            self.member_revision += 1
+        return 200, payload
+
+    def _patch_member(self, body):
+        self.member_patches += 1
+        if int((body or {}).get("revision") or 0) != self.member_revision:
+            return 409, {"errorCode": "errors.com.epicgames.common.version_check"}
+        raw = (body or {}).get("Default:MatchmakingInfo_j")
+        info = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        island = (info.get("islandSelection") or {}).get("island") or {}
+        written = info.get("timestamp")
+        try:
+            moment = parse(str(written))
+        except (TypeError, ValueError):
+            return 400, {"errorCode": "errors.com.epicgames.common.bad_request"}
+
+        if not self.removed:
+            self.link = island.get("LinkId", self.link)
+            self.when = moment
+            self.member_revision += 1
+            return 204, None
+        if self.when is None or moment != self.when + timedelta(seconds=1):
+            # Our write lands, then the client writes its own value back at once.
+            return 200, None
+        self.link = island.get("LinkId", self.link)
+        self.when = moment
+        self.member_revision += 1
+        if self.scenario == "rewrite_always":
+            self.when = moment + timedelta(seconds=1)
+            self.link = OWN_LINK
+            self.member_revision += 1
+        return 200, None
+
+    def _patch_party(self, body):
+        self.party_patches += 1
+        value = (body or {}).get("Default:PartyMatchmakingInfo_j")
+        if not value:
+            return 400, {"errorCode": "errors.com.epicgames.common.bad_request"}
+        if (body or {}).get("config") != self._party()["config"]:
+            return 400, {"errorCode": "errors.com.epicgames.common.bad_request"}
+        self.party_revision += 1
+        return 204, None
+
+    def _delete_member(self):
+        if self.scenario == "removal_fails":
+            return 403, {"errorCode": "errors.com.epicgames.common.forbidden"}
+        if self.removed:
+            return 400, {"errorCode": "errors.com.epicgames.common.not_a_member"}
+        self.deletes += 1
+        self.removed = True
+        self.gets_since_removal = 0
+        if self.scenario == "no_timestamp":
+            self.when = None
+            self.link = OWN_LINK
+        return 204, None
+
+    def handle(self, method: str, path: str, body, auth: str):
+        self.requests.append({"method": method, "path": path, "body": body,
+                              "auth": auth})
+        if auth != f"bearer {ACCESS}":
+            return 401, {"errorCode": "errors.com.epicgames.common.oauth.invalid_token"}
+        if method == "GET" and path.startswith(PREFIX + "/user/"):
+            return self._user()
+        if method == "PATCH" and path.endswith("/meta") and "/members/" in path:
+            return self._patch_member(body)
+        if method == "PATCH" and path.startswith(PREFIX + "/parties/"):
+            return self._patch_party(body)
+        if method == "DELETE" and path.startswith(PREFIX + "/parties/"):
+            if "/members/" in path:
+                return self._delete_member()
+            return 400, {"errorCode": "errors.com.epicgames.common.bad_request"}
+        return 404, {"errorCode": "errors.com.epicgames.common.not_found"}
+
+    # -- the server -------------------------------------------------------
+    def _handler(self):
+        epic = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):  # keep the test output clean
+                pass
+
+            def do_GET(self):
+                epic._run(self, "GET")
+
+            def do_PATCH(self):
+                epic._run(self, "PATCH")
+
+            def do_DELETE(self):
+                epic._run(self, "DELETE")
+
+        return Handler
+
+    def _run(self, handler, method: str) -> None:
+        length = int(handler.headers.get("Content-Length") or 0)
+        raw = handler.rfile.read(length).decode("utf-8") if length else ""
+        body = json.loads(raw) if raw.strip() else None
+        status, payload = self.handle(method, urlparse(handler.path).path, body,
+                                      handler.headers.get("Authorization", ""))
+        data = b"" if payload is None else json.dumps(payload).encode("utf-8")
+        handler.send_response(status)
+        if data:
+            handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        if data:
+            handler.wfile.write(data)

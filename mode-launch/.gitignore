@@ -1,0 +1,8 @@
+# The session file holds tokens. Never commit it.
+.session/
+session.json
+*.session.json
+
+# Python
+__pycache__/
+*.pyc

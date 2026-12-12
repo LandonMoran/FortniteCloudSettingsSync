@@ -1,0 +1,227 @@
+"""Read the party, apply the safety rules, and build the member mode info.
+
+The party service holds one record per party, and one record per member. The
+member record carries ``Default:MatchmakingInfo_j``, which holds the link
+Fortnite opens from and the timestamp of the write.
+
+Nothing here writes. ``mode live`` writes only after every rule below passes.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from . import routes
+
+MEMBER_META_KEY = "Default:MatchmakingInfo_j"
+PARTY_META_KEY = "Default:PartyMatchmakingInfo_j"
+
+# A party in one of these states is busy. The tool never touches it.
+BUSY_TYPES = {
+    "MATCHMAKING",
+    "IN_MATCH",
+    "MATCH",
+    "GAME",
+    "PLAYING",
+    "STARTING",
+}
+
+NOT_ALONE = "You are not alone in your party, so I will not do this."
+
+ISO_MILLISECONDS = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
+class Refused(Exception):
+    """The command must stop before it writes anything."""
+
+    def __init__(self, message: str, exit_code: int = 2) -> None:
+        super().__init__(message)
+        self.message = message
+        self.exit_code = exit_code
+
+
+# -- the party object ------------------------------------------------------
+
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def current_party(user):
+    """The first party in a user object, or ``None``."""
+    if not isinstance(user, dict):
+        return None
+    for party in user.get("current") or []:
+        if isinstance(party, dict) and party.get("id"):
+            return party
+    return None
+
+
+def members(party) -> list:
+    return [m for m in (_dict(party).get("members") or []) if isinstance(m, dict)]
+
+
+def find_member(party, account_id: str):
+    """The member record for one account, or ``None``."""
+    wanted = str(account_id or "").lower()
+    for member in members(party):
+        if str(member.get("account_id") or "").lower() == wanted:
+            return member
+    return None
+
+
+# -- the member mode info --------------------------------------------------
+
+def decode_matchmaking_info(member) -> dict:
+    """The member's mode info, as a fresh dict. Epic sends it as JSON text."""
+    raw = _dict(_dict(member).get("meta")).get(MEMBER_META_KEY)
+    if isinstance(raw, dict):
+        return copy.deepcopy(raw)
+    if isinstance(raw, str):
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return {}
+        return copy.deepcopy(value) if isinstance(value, dict) else {}
+    return {}
+
+
+def link_id(member):
+    """The link the member record holds, or ``None``."""
+    island = _dict(_dict(decode_matchmaking_info(member).get("islandSelection")).get("island"))
+    value = island.get("LinkId")
+    return value if isinstance(value, str) and value else None
+
+
+def member_timestamp(member):
+    """The timestamp the member record holds, exactly as it was written."""
+    return decode_matchmaking_info(member).get("timestamp")
+
+
+def busy_reason(party):
+    """A short reason when the party looks busy, else ``None``."""
+    config = _dict(_dict(party).get("config"))
+    connection = _dict(_dict(config.get("join_info")).get("connection"))
+    kind = str(connection.get("type") or "").upper()
+    if kind in BUSY_TYPES:
+        return f"connection type {kind}"
+    if connection.get("match_id"):
+        return "a match id on the party"
+    for key in ("matchmaking_info", "matchmaking"):
+        value = _dict(_dict(party).get(key))
+        state = str(value.get("state") or value.get("status") or "").upper()
+        if state in BUSY_TYPES or value.get("match_id"):
+            return f"{key} {state}".strip()
+    return None
+
+
+def read_own_party(launcher, account_id: str):
+    """Read the party and apply every rule. Raise ``Refused`` to stop.
+
+    Returns ``(party, own_member)``.
+    """
+    user = launcher.call(routes.party_user(launcher.hosts, account_id))
+    party = current_party(user)
+    if party is None:
+        raise Refused("You are not in a party.", 2)
+    if len(members(party)) > 1:
+        raise Refused(NOT_ALONE, 2)
+    member = find_member(party, account_id)
+    if member is None:
+        raise Refused("You are not a member of this party.", 2)
+    reason = busy_reason(party)
+    if reason:
+        raise Refused(
+            f"You are in a match or matchmaking ({reason}), so I will not do this.", 2)
+    return party, member
+
+
+def refresh_party(launcher, account_id: str, party_id: str):
+    """Read the party again and return the same party, or ``None``."""
+    party = current_party(
+        launcher.call(routes.party_user(launcher.hosts, account_id)))
+    if party is None or party.get("id") != party_id:
+        return None
+    return party
+
+
+# -- timestamps ------------------------------------------------------------
+
+def parse_timestamp(value):
+    """Turn a member timestamp into a UTC ``datetime``, or ``None``.
+
+    The client writes ISO text with milliseconds. A plain number is read as a
+    Unix time in seconds, or in milliseconds when it is large.
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return _from_epoch(float(value))
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.replace(".", "", 1).isdigit():
+        return _from_epoch(float(text))
+    try:
+        return datetime.strptime(text, ISO_MILLISECONDS).replace(tzinfo=timezone.utc)
+    except ValueError:
+        pass
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def _from_epoch(number: float):
+    try:
+        seconds = number / 1000.0 if number > 1e11 else number
+        return datetime.fromtimestamp(seconds, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def format_timestamp(moment: datetime) -> str:
+    moment = moment.astimezone(timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+def to_milliseconds(moment: datetime) -> int:
+    moment = moment.astimezone(timezone.utc)
+    return int(moment.timestamp() * 1000)
+
+
+def one_second_later(value):
+    """The timestamp one second after ``value``, or ``None``."""
+    moment = parse_timestamp(value)
+    if moment is None:
+        return None
+    return moment + timedelta(seconds=1)
+
+
+# -- the write body --------------------------------------------------------
+
+def new_matchmaking_id() -> str:
+    return secrets.token_hex(16).upper()
+
+
+def build_matchmaking_info(member, code: str, *, when: datetime | None = None) -> dict:
+    """Copy his own info and change only the link, the id and the timestamp.
+
+    The nested shape (``MatchmakingSettingsV1``, ``Session``) is kept as it is,
+    so the client keeps his own settings.
+    """
+    info = decode_matchmaking_info(member)
+    island_selection = _dict(info.get("islandSelection"))
+    island = _dict(island_selection.get("island"))
+    island["LinkId"] = code
+    island_selection["island"] = island
+    info["islandSelection"] = island_selection
+    info["matchmakingId"] = new_matchmaking_id()
+    info["timestamp"] = format_timestamp(
+        when or datetime.now(timezone.utc).astimezone(timezone.utc))
+    return info
