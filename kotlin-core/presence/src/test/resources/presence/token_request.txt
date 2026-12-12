@@ -1,0 +1,5 @@
+POST https://api.epicgames.dev/epic/oauth/v2/token
+Authorization: Basic ZWM2ODRiOGM2ODdmNDc5ZmFkZWEzY2IyYWQ4M2Y1YzY6ZTFmMzFjMjExZjI4NDEzMTg2MjYyZDM3YTEzZmM4NGQ=
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=exchange_code&exchange_code=exchange-code-1&deployment_id=62a9473a2dca46b29ccf17577fcf42d7&token_type=epic_id&scope=basic_profile+friends_list+presence

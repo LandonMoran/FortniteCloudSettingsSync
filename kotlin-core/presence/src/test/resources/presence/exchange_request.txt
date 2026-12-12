@@ -1,0 +1,3 @@
+GET https://account-public-service-prod.ol.epicgames.com/account/api/oauth/exchange
+Authorization: Bearer eg1~session-token
+

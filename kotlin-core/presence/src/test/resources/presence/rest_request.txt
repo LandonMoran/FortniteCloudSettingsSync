@@ -1,0 +1,3 @@
+GET https://presence-public-service-prod.ol.epicgames.com/presence/api/v1/_/0123456789abcdef0123456789abcdef/presence?circle=self
+Authorization: Bearer eos-presence-token
+
