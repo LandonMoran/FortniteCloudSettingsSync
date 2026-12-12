@@ -1,0 +1,227 @@
+package com.fortnitecloudsync.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.AppSettings
+import com.fortnitecloudsync.data.AppSettingsStore
+import com.fortnitecloudsync.data.AuthRepository
+import com.fortnitecloudsync.data.CloudStorageRepository
+import com.fortnitecloudsync.data.DownloadSaver
+import com.fortnitecloudsync.data.InvitePermission
+import com.fortnitecloudsync.data.Joinability
+import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.GameMode
+import com.fortnitecloudsync.data.ModeSwitch
+import com.fortnitecloudsync.data.PartyChanges
+import com.fortnitecloudsync.data.PartyPrivacy
+import com.fortnitecloudsync.data.PartyStatusLine
+import com.fortnitecloudsync.data.ResultDetail
+import com.fortnitecloudsync.data.SharedPreferencesAppSettingsStore
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.data.ShellState
+import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.StatusCache
+import com.fortnitecloudsync.data.TeamSize
+import com.fortnitecloudsync.data.UsualMode
+import com.fortnitecloudsync.data.Wording
+import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.token.SessionKeeper
+import com.fortnitecloudsync.data.token.SignInProof
+import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.SettingsGroup
+import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloud.discovery.ModeSearch
+import com.fortnitecloud.discovery.UrlConnectionTransport as DiscoveryTransport
+import com.fortnitecloudsync.eosparties.AcceptPartyInvite
+import com.fortnitecloudsync.eosparties.EosPartyApi
+import com.fortnitecloudsync.eosparties.FetchPartyState
+import com.fortnitecloudsync.eosparties.Friend
+import com.fortnitecloudsync.eosparties.Friends
+import com.fortnitecloudsync.eosparties.InvitePartyMember
+import com.fortnitecloudsync.eosparties.KickPartyMember
+import com.fortnitecloudsync.eosparties.PartyException
+import com.fortnitecloudsync.eosparties.PartyInvite
+import com.fortnitecloudsync.eosparties.PartyJoinRequest
+import com.fortnitecloudsync.eosparties.PartyState
+import com.fortnitecloudsync.eosparties.PromotePartyMember
+import com.fortnitecloudsync.eosparties.RequestToJoinParty
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import com.fortnitecloudsync.partysocial.ChatApi
+import com.fortnitecloudsync.partysocial.ChatException
+import com.fortnitecloudsync.partysocial.ChatKey
+import com.fortnitecloudsync.partysocial.ChatKeyStore
+import com.fortnitecloudsync.partysocial.ChatMessage
+import com.fortnitecloudsync.partysocial.EpicChat
+import com.fortnitecloudsync.partysocial.Whisper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+// The token request is one blocking call, so the app runs it on its own thread and waits
+// at most this long. Epic normally answers in under a second.
+private const val EXCHANGE_LIMIT_MS = 30_000L
+
+/** How the token request ended: its result, and the steps it reported before it ended. */
+internal data class ExchangeAnswer(val result: Result<String>?, val steps: List<String>)
+
+/** Epic sign-in: the code, the token request and its hard time limit. */
+abstract class MainViewModelAuth(application: Application) : MainViewModelFortniteSettings(application) {
+
+    fun getAuthorizationUrl(): String = authRepository.getAuthorizationUrl()
+
+    fun authenticate(input: String) {
+        _state.value = _state.value.copy(signInError = null)
+        launchWithLoading {
+            val code = try {
+                authRepository.extractCode(input)
+            } catch (e: Exception) {
+                log("The sign-in step could not be read: ${e.message ?: "unknown error"}")
+                _state.value = _state.value.copy(
+                    signInError = "The sign-in step could not be read. Sign in to Epic again."
+                )
+                return@launchWithLoading
+            }
+            if (code.isNullOrBlank()) {
+                log("Epic's page gave no sign-in code.")
+                _state.value = _state.value.copy(
+                    signInError = "Epic's page gave no sign-in code. Sign in to Epic again."
+                )
+                return@launchWithLoading
+            }
+
+            log("Epic's sign-in code arrived. It has ${code.length} characters.")
+            log("Sending the sign-in code to Epic now.")
+
+            // The exchange is one blocking call, and a coroutine timeout cannot stop a
+            // blocked call. Give it its own thread and a hard limit, so the screen always
+            // gets an answer instead of waiting on a request that never returns.
+            val startedAt = System.currentTimeMillis()
+            val exchange = withContext(Dispatchers.IO) { exchangeOnOwnThread(code) }
+            val seconds = "%.1f".format((System.currentTimeMillis() - startedAt) / 1000.0)
+
+            // The request writes each step to a file, so a request that stops says where.
+            exchange.steps.forEach { step -> log("Epic step: $step") }
+
+            val result = exchange.result
+            if (result == null) {
+                val stoppedAt = exchange.steps.lastOrNull()
+                log("Epic did not answer in ${EXCHANGE_LIMIT_MS / 1000} seconds.")
+                if (stoppedAt != null) log("The request stopped at: $stoppedAt")
+                log("Check your connection, then sign in to Epic again.")
+                _state.value = _state.value.copy(
+                    signInError = if (stoppedAt == null) {
+                        "Epic did not answer. Check your connection, then sign in to Epic again."
+                    } else {
+                        "Epic did not answer. The request stopped at: $stoppedAt. " +
+                            "Check your connection, then sign in to Epic again."
+                    }
+                )
+                return@launchWithLoading
+            }
+
+            log("Epic answered in $seconds s")
+
+            result
+                .onSuccess { message ->
+                    log(message)
+                    _state.value = _state.value.copy(
+                        isAuthenticated = true,
+                        accountLabel = accountLabel()
+                    )
+                    refreshFilesInternal()
+                    refreshPartyInternal()
+                }
+                .onFailure { e ->
+                    log("Epic refused the sign-in code: ${e.message}")
+                    log("A sign-in code works once and expires in about 5 minutes.")
+                    _state.value = _state.value.copy(
+                        signInError = "Epic refused the sign-in code. It works once and expires " +
+                            "in about 5 minutes. Start the sign-in again to get a new code."
+                    )
+                }
+        }
+    }
+
+    /** Runs the blocking token request on its own thread, and waits at most [EXCHANGE_LIMIT_MS].
+     * The request writes its steps to a file, which this reads while the request runs; a
+     * second call into the request would block too. A null result means it did not answer in
+     * time. */
+    internal fun exchangeOnOwnThread(code: String): ExchangeAnswer {
+        val answer = AtomicReference<Result<String>?>(null)
+        val done = CountDownLatch(1)
+        runCatching { AppBackend.setSignInTracePath(traceFile.absolutePath) }
+        val worker = Thread({
+            try {
+                answer.set(authRepository.exchangeCodeNow(code))
+            } finally {
+                done.countDown()
+            }
+        }, "epic-token")
+        worker.isDaemon = true
+        worker.start()
+
+        val steps = ArrayList<String>()
+        val deadline = System.currentTimeMillis() + EXCHANGE_LIMIT_MS
+        while (true) {
+            val finished = done.await(1000, TimeUnit.MILLISECONDS)
+            for (step in readTraceSteps()) {
+                if (step !in steps) steps.add(step)
+            }
+            if (finished) return ExchangeAnswer(answer.get(), steps)
+            if (System.currentTimeMillis() >= deadline) return ExchangeAnswer(null, steps)
+        }
+    }
+
+    /** The steps the token request has written so far. No file yet means no steps yet. */
+    internal fun readTraceSteps(): List<String> {
+        val lines = runCatching { traceFile.readLines() }.getOrNull() ?: return emptyList()
+        return lines.mapNotNull { line -> line.trim().takeIf { it.isNotEmpty() } }
+    }
+
+    /** The sign-in screen shows [AppState.signInError]; clear it when it starts over. */
+    fun clearSignInError() {
+        if (_state.value.signInError != null) {
+            _state.value = _state.value.copy(signInError = null)
+        }
+    }
+
+    fun logout() {
+        // Reset the UI first so the user always lands back on the login screen —
+        // the transition must never depend on the backend call below.
+        closeSettingsEditor()
+        val version = _state.value.appVersion
+        _state.value = AppState(
+            appVersion = version,
+            usualMode = usual,
+            statusLine = PartyStatusLine.noParty(usual, settings.wording),
+            appSettings = settings
+        )
+        // Guard the backend session-clear. Every other call into the backend is wrapped
+        // in error handling; logout was the lone exception, so any throwable from
+        // clearSession() propagated uncaught on the main thread and crashed the entire
+        // app. The session is already gone from the UI's perspective, so a cleanup
+        // failure is non-fatal.
+        runCatching { authRepository.clearSession() }
+            .onFailure { e -> log("The sign-in cleanup did not finish: ${e.message}") }
+        log("Signed out. Not signed in yet.")
+    }
+}
