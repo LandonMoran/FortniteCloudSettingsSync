@@ -1,9 +1,8 @@
 package com.fortnitecloudsync.presence
 
-/** What the reading used: the documented REST route, the socket, or neither. */
+/** What the reading used: the REST route, or nothing. */
 enum class PresenceSource {
     REST,
-    CONNECT,
     NONE
 }
 
@@ -28,24 +27,19 @@ data class PresenceReading(
 }
 
 /**
- * Reads presence the only way this app can: REST first, then the socket.
+ * Reads his own presence from the one route that works.
  *
- * REST runs first because it answers at once when it works. The documented route
- * is on the old presence host and needs a permission an EOS token may not have,
- * so a refusal is expected and is not reported to him as a failure. Then the
- * socket runs: it is the route that the documented REST answer cannot cover.
+ * The socket route is gone. `wss://connect.epicgames.dev` never delivered
+ * presence, and the REST read answers 200 with the scope the
+ * `egs-desktop-mac` client gets.
  *
- * Unproven, and said so here: no source in this repository or on the web shows a
- * working EOS REST read for presence. The two probes he ran returned 404
- * (`errors.com.epicgames.social.presence.not_found`) and 405
- * (`method_not_allowed`), so the socket is the real route, and REST is a cheap
- * first try that is kept because it may work with the new scope.
+ * A refusal from Epic is reported as no number, not as a guessed count. The note
+ * carries the status for the log so he can copy the reason.
  */
 class PresenceReader(
     private val rest: PresenceRest,
-    private val connect: EpicConnectPresence,
     private val accountId: String,
-    /** The live EOS presence token. It refreshes itself when it is close to expiry. */
+    /** The live presence token. It refreshes itself when it is close to expiry. */
     private val presenceToken: () -> String
 ) {
 
@@ -56,46 +50,27 @@ class PresenceReader(
             return PresenceReading.unavailable(accountId, e.spoken)
         }
 
-        var restNote: String
-        try {
-            val answer = rest.read(token, accountId)
-            if (answer.isUsable) {
-                val record = answer.records.firstOrNull { it.accountId == accountId }
-                    ?: answer.records.firstOrNull()
-                return if (record != null) {
-                    PresenceReading(
-                        accountId = accountId,
-                        playersLeft = record.playersLeft,
-                        source = PresenceSource.REST,
-                        note = if (record.playersLeft == null) "the REST record has no players-left prop" else ""
-                    )
-                } else {
-                    PresenceReading(accountId, null, PresenceSource.REST, "the REST record has no presence entry")
-                }
-            }
-            restNote = "REST refused with ${answer.status}"
-        } catch (e: PresenceException) {
-            restNote = e.spoken
-        } catch (e: Exception) {
-            restNote = "REST failed"
-        }
-
         return try {
-            val record = connect.read(token)
+            val answer = rest.read(token, accountId)
+            if (!answer.isUsable) {
+                return PresenceReading.unavailable(accountId, "REST refused with ${answer.status}")
+            }
+            val record = answer.record
+                ?: return PresenceReading(accountId, null, PresenceSource.REST, "the answer has no self record")
             PresenceReading(
                 accountId = accountId,
-                playersLeft = record?.playersLeft,
-                source = PresenceSource.CONNECT,
+                playersLeft = record.playersLeft,
+                source = PresenceSource.REST,
                 note = when {
-                    record == null -> "$restNote; no presence update arrived"
-                    record.playersLeft == null -> "$restNote; the update has no players-left prop"
-                    else -> restNote
+                    !record.namespaceMatched -> "the record has no Fortnite namespace"
+                    record.playersLeft == null -> "the record has no players-left prop"
+                    else -> ""
                 }
             )
         } catch (e: PresenceException) {
-            PresenceReading.unavailable(accountId, "$restNote; ${e.spoken}")
+            PresenceReading.unavailable(accountId, e.spoken)
         } catch (e: Exception) {
-            PresenceReading.unavailable(accountId, "$restNote; the socket failed")
+            PresenceReading.unavailable(accountId, "the REST read failed")
         }
     }
 }
