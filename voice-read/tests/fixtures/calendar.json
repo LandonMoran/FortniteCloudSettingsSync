@@ -1,0 +1,65 @@
+{
+  "channels": {
+    "standalone-store": {
+      "states": [
+        {
+          "validFrom": "2026-12-10T22:05:32.216Z",
+          "activeEvents": [],
+          "state": {
+            "activePurchaseLimitingEventIds": [],
+            "storefront": {},
+            "rmtPromotionConfig": [],
+            "storeEnd": "0001-01-01T00:00:00.000Z"
+          }
+        }
+      ],
+      "cacheExpire": "2026-12-11T00:05:32.216Z"
+    },
+    "client-matchmaking": {
+      "states": [
+        {
+          "validFrom": "2026-12-10T22:05:32.216Z",
+          "activeEvents": [],
+          "state": {
+            "region": {
+              "EU": {
+                "eventFlagsForcedOff": ["Playlist_DefaultDuo"]
+              },
+              "NAE": {
+                "eventFlagsForcedOff": []
+              }
+            }
+          }
+        }
+      ],
+      "cacheExpire": "2026-12-11T00:05:32.216Z"
+    },
+    "client-events": {
+      "states": [
+        {
+          "validFrom": "2026-12-10T00:00:00.000Z",
+          "activeEvents": [
+            {
+              "eventId": "EventFlag.Winterfest",
+              "beginTime": "2026-12-01T00:00:00.000Z",
+              "endTime": "2027-01-01T00:00:00.000Z"
+            },
+            {
+              "eventId": "EventFlag.Winterfest_Challenges",
+              "beginTime": "2026-12-01T00:00:00.000Z",
+              "endTime": "2027-01-01T00:00:00.000Z"
+            }
+          ],
+          "state": {
+            "seasonNumber": 37,
+            "activeStorefronts": [],
+            "battlePassOfferId": ""
+          }
+        }
+      ],
+      "cacheExpire": "2026-12-11T00:00:00.000Z"
+    }
+  },
+  "cacheIntervalMins": 5,
+  "currentTime": "2026-12-11T04:00:00.000Z"
+}

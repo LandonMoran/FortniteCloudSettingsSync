@@ -1,0 +1,74 @@
+{
+  "current": [
+    {
+      "id": "47ccf96757ab4ce3a37c83e0a53ba7b9",
+      "created_at": "2025-09-24T16:57:04.662Z",
+      "updated_at": "2025-09-24T16:57:06.426Z",
+      "config": {
+        "type": "DEFAULT",
+        "joinability": "INVITE_AND_FORMER",
+        "discoverability": "INVITED_ONLY",
+        "sub_type": "default",
+        "max_size": 16,
+        "invite_ttl": 14400,
+        "join_confirmation": true,
+        "intention_ttl": 7200
+      },
+      "members": [
+        {
+          "account_id": "5f38c3127c8f44f9b59ae33b095d60b0",
+          "role": "CAPTAIN",
+          "meta": {
+            "Default:LobbyState_j": "{\"LobbyState\":{\"gameReadiness\":\"Ready\"}}",
+            "Default:PartyState_s": "BattleRoyalePreGame",
+            "Default:PrivacySettings_j": "{\"PrivacySettings\":{\"partyType\":\"Private\"}}",
+            "Default:MatchmakingInfo_j": "{\"MatchmakingInfo\":{\"readyStatus\":\"Ready\"}}",
+            "Default:AthenaCosmeticLoadout_j": "{\"AthenaCosmeticLoadout\":{\"characterPrimaryAssetId\":\"AthenaCharacter:Character_BoldTouch\"}}"
+          },
+          "connections": [
+            {
+              "id": "V2:5f38c3127c8f44f9b59ae33b095d60b0@prod",
+              "connected_at": "2025-09-24T16:57:04.662Z",
+              "updated_at": "2025-09-24T16:57:06.426Z",
+              "yield_leader": "V2:5f38c3127c8f44f9b59ae33b095d60b0@prod",
+              "revision": 3
+            }
+          ],
+          "revision": 3,
+          "updated_at": "2025-09-24T16:57:06.426Z",
+          "joined_at": "2025-09-24T16:57:04.662Z"
+        },
+        {
+          "account_id": "b1c60df4f45a4b51b763eac539326664",
+          "role": "MEMBER",
+          "meta": {
+            "Default:LobbyState_j": "{\"LobbyState\":{\"gameReadiness\":\"Ready\"}}",
+            "Default:MatchmakingInfo_j": "{\"MatchmakingInfo\":{\"readyStatus\":\"Ready\"}}"
+          },
+          "connections": [
+            {
+              "id": "V2:b1c60df4f45a4b51b763eac539326664@prod",
+              "connected_at": "2025-09-24T16:57:05.100Z",
+              "updated_at": "2025-09-24T16:57:06.426Z",
+              "revision": 1
+            }
+          ],
+          "revision": 1,
+          "updated_at": "2025-09-24T16:57:06.426Z",
+          "joined_at": "2025-09-24T16:57:05.100Z"
+        }
+      ],
+      "meta": {
+        "Default:PartyMatchmakingInfo_j": "{\"PartyMatchmakingInfo\":{\"buildId\":\"++Fortnite+Release-40.41-CL-54326946\"}}",
+        "Default:PartyState_s": "BattleRoyalePreGame",
+        "Default:RegionId_s": "EU",
+        "Default:GameSessionKey_s": ""
+      },
+      "invites": [],
+      "revision": 3
+    }
+  ],
+  "pending": [],
+  "invites": [],
+  "pings": []
+}

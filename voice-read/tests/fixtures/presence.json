@@ -1,0 +1,72 @@
+[
+  {
+    "circle": "friends",
+    "presences": [
+      {
+        "accountId": "b1c60df4f45a4b51b763eac539326664",
+        "status": "online",
+        "perNs": [
+          {
+            "productId": "prod-fn",
+            "appId": "fghi4567FNFBKFz3E4TROb0bmPS8h1GW",
+            "status": "online",
+            "activity": {},
+            "ns": "62a9473a2dca46b29ccf17577fcf42d7",
+            "props": {
+              "SessionIdAttributeKey": "s85ab0dbfd1034a3db92f01d5694cbd22",
+              "IslandCode": "playlist_defaultsolo",
+              "InUnjoinableMatch": "bfalse",
+              "EOS_ProductName": "Fortnite",
+              "EOS_IntegratedPlatform": "EGS",
+              "FortPartySize": "i2",
+              "FortSubGame": "i0",
+              "FortGameplayStats": "m{\"state\":\"\",\"playlist\":\"playlist_defaultsolo\",\"numKills\":0,\"bFellToDeath\":false}",
+              "EOS_Session": "{\"version\":3}"
+            }
+          }
+        ]
+      },
+      {
+        "accountId": "94b1569506b04f9f8557af611e8c5e47",
+        "status": "online",
+        "perNs": [
+          {
+            "productId": "prod-fn",
+            "appId": "fghi4567FNFBKFz3E4TROb0bmPS8h1GW",
+            "status": "online",
+            "activity": {},
+            "ns": "62a9473a2dca46b29ccf17577fcf42d7",
+            "props": {
+              "IslandCode": "1234-5678-9012",
+              "InUnjoinableMatch": "btrue",
+              "EOS_ProductName": "Fortnite",
+              "FortPartySize": "i4",
+              "FortSubGame": "i0",
+              "EOS_Session": "{\"version\":3,\"bucket\":\"BR:Playlist:Playlist_DefaultSquad\"}"
+            }
+          }
+        ]
+      },
+      {
+        "accountId": "e66a9759664a416bb1bbb7ab28b3fae9",
+        "status": "online",
+        "perNs": [
+          {
+            "productId": "prod-fn",
+            "appId": "fghi4567FNFBKFz3E4TROb0bmPS8h1GW",
+            "status": "online",
+            "activity": {},
+            "ns": "62a9473a2dca46b29ccf17577fcf42d7",
+            "props": {
+              "IslandCode": "",
+              "InUnjoinableMatch": "bfalse",
+              "EOS_ProductName": "Fortnite",
+              "FortPartySize": "i1",
+              "FortSubGame": "i0"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
