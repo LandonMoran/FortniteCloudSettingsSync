@@ -71,7 +71,10 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     private fun epicToken(): String? {
         val token = Session.epicToken()
         if (token.isNullOrBlank()) {
-            speak(Session.lastFailureSentence() ?: "Please sign in again.")
+            speak(
+                Session.lastFailureSentence()
+                    ?: "Your Epic sign-in failed, so the shop could not open. Sign in again."
+            )
             return null
         }
         return token
@@ -87,7 +90,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     /** Read the catalog again, and the owned marks with it. */
     fun refresh() {
         val account = accountId() ?: run {
-            speak("Please sign in again.")
+            speak("Not signed in to Epic. Sign in to read the shop.")
             return
         }
         _state.value = _state.value.copy(busy = true)
@@ -112,7 +115,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
                 speak(e.speakable)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(busy = false)
-                speak("I could not read the item shop. Check your connection.")
+                speak("The item shop could not be read. Check your connection, then refresh the shop.")
             }
         }
     }
@@ -219,7 +222,10 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
                     purchasesBusy = false,
                     balanceText = ShopWording.BALANCE_UNKNOWN
                 )
-                speak("I could not read your purchases. Check your connection.")
+                speak(
+                    "Your purchase history could not be read. Check your connection, " +
+                        "then refresh the shop."
+                )
             }
         }
     }
@@ -281,16 +287,16 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     fun buy() {
         val found = _state.value.openOfferId?.let { offer(it) } ?: return
         if (found.owned(ownedIds)) {
-            speak("You already own ${found.name}.")
+            speak("You own ${found.name}, so the shop will not sell it to you again.")
             return
         }
         val asked = guard.ask(found)
         if (asked == null) {
-            speak("${found.name} has no V-Bucks price, so I cannot buy it.")
+            speak("${found.name} has no V-Bucks price. The shop cannot sell it.")
             return
         }
         _state.value = _state.value.copy(askingBuy = true)
-        speak("${found.name}, ${found.spokenPrice}.")
+        speak("${found.name} costs ${found.spokenPrice}. Choose Buy to confirm.")
     }
 
     fun cancelBuy() {
@@ -323,7 +329,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: ShopException) {
                 speak(e.speakable)
             } catch (e: Exception) {
-                speak("I could not buy that. Check your connection. Nothing was bought.")
+                speak("The buy did not go through. Check your connection. Nothing was bought.")
             }
         }
     }
@@ -334,7 +340,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     fun askRefund(purchaseId: String) {
         val purchase = history.purchases.firstOrNull { it.purchaseId == purchaseId } ?: return
         _state.value = _state.value.copy(refunding = purchaseId)
-        speak("Refund ${purchase.name} for ${purchase.spokenTotal}?")
+        speak("Refund ${purchase.name} for ${purchase.spokenTotal}? Choose Refund to confirm.")
     }
 
     fun cancelRefund() {
@@ -358,7 +364,9 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: ShopException) {
                 speak(e.speakable)
             } catch (e: Exception) {
-                speak("I could not refund that. Check your connection. Nothing was refunded.")
+                speak(
+                    "The refund did not go through. Check your connection. Nothing was refunded."
+                )
             }
         }
     }
