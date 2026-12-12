@@ -1,0 +1,74 @@
+name: endpoint-catalog-v2
+
+# Rebuilds the canonical v2 catalogue and commits it back to this branch.
+# The 2.6 MB JSON is generated, not hand-written, so the branch only tracks
+# the inputs: the v1 catalogue (read from `endpoint-intelligence`), the two
+# new-entry files and the merge tool.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [endpoint-catalog-v2]
+    paths:
+      - 'endpoint-catalog-v2/new_endpoints.json'
+      - 'endpoint-catalog-v2/new_endpoints_2.json'
+      - 'endpoint-catalog-v2/tools/merge_catalog_v2.py'
+      - '.github/workflows/endpoint-catalog-v2.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          ref: endpoint-catalog-v2
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read the v1 catalogue from its own branch
+        run: |
+          set -e
+          git fetch --depth 1 origin endpoint-intelligence
+          git show origin/endpoint-intelligence:endpoint-intelligence/endpoint_catalog.json > /tmp/v1.json
+
+      - name: Build the catalogue
+        run: |
+          set -e
+          python3 endpoint-catalog-v2/tools/merge_catalog_v2.py /tmp/v1.json \
+            endpoint-catalog-v2/endpoint_catalog.json \
+            endpoint-catalog-v2/new_endpoints.json endpoint-catalog-v2/new_endpoints_2.json
+
+      - name: Check the counts
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json
+          d = json.load(open('endpoint-catalog-v2/endpoint_catalog.json'))
+          c = d['counts']
+          assert c['total'] == 1056, c
+          assert c['v1_entries'] == 1024, c
+          assert c['v2_new_entries'] == 32, c
+          assert len(d['endpoints']) == len({e['id'] for e in d['endpoints']})
+          print('ok', c)
+          PY
+
+      - name: Commit the generated file
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add endpoint-catalog-v2/endpoint_catalog.json
+          if git diff --cached --quiet; then
+            echo 'no changes to commit'
+            exit 0
+          fi
+          git commit -m 'Rebuild the endpoint catalogue v2'
+          git push origin HEAD:endpoint-catalog-v2

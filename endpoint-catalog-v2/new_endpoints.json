@@ -1,0 +1,402 @@
+[
+  {
+    "id": "v2-content-launch-link-push",
+    "title": "Content Service: push a launch link (next-launch mode)",
+    "service": "Content Service (bfda)",
+    "method": "POST",
+    "url": "https://content-service.bfda.live.use1a.on.epicgames.com/api/content/v2/launch/link/:linkCode",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "none documented; the Fortnite client token is accepted"
+    },
+    "requestBody": "{}",
+    "queryParams": [],
+    "purpose": "Sets the link the Fortnite client opens. Returns {\"status\":\"queued\"} when the game is closed and {\"status\":\"notified\"} when it runs. This is how a playlist code becomes the next launch mode.",
+    "source": {
+      "url": "https://github.com/LandonMoran/FortniteCloudSettingsSync/blob/mode-launch/mode-launch/modelaunch/launch.py",
+      "locator": "mode-launch/modelaunch/launch.py push(); proof log in mode-launch/README.md. The host is not in the v1 catalogue."
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "tested_works",
+    "priority": 1,
+    "confidence": "HIGH",
+    "categories": ["content-config", "matchmaking"],
+    "notes": "Accepted playlist_blastberrynobuildsolo, experience_br and playlist_hypewhale on 2026-12-10 and the launch record changed. Nobody has seen Fortnite open in the mode yet, and nobody has watched the notified answer move a running lobby."
+  },
+  {
+    "id": "v2-content-launch-data-read",
+    "title": "Content Service: read the launch record",
+    "service": "Content Service (bfda)",
+    "method": "GET",
+    "url": "https://content-service.bfda.live.use1a.on.epicgames.com/api/content/v2/launch-data",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "none documented"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Returns {\"$op\":\"LAUNCH_LINK_CODE\",\"$ver\":1,\"linkCode\":\"...\"} or an empty object. Read it back after a push to prove what Epic saved.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:130"
+    },
+    "usableFromNormalAccount": "yes",
+    "status": "tested_works",
+    "priority": 1,
+    "confidence": "HIGH",
+    "categories": ["content-config"],
+    "notes": "Proven on 2026-12-10 by the mode-launch tool."
+  },
+  {
+    "id": "v2-content-launch-data-v4-read",
+    "title": "Content Service: read the launch record (v4)",
+    "service": "Content Service (bfda)",
+    "method": "GET",
+    "url": "https://content-service.bfda.live.use1a.on.epicgames.com/api/content/v4/launch-data",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "none documented"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Version 4 of the launch record. The client route table lists it next to v2; the reply shape is not written down anywhere.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:131"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 2,
+    "confidence": "MEDIUM",
+    "categories": ["content-config"],
+    "notes": "Neonite answers it with no content. Never seen answered by Epic."
+  },
+  {
+    "id": "v2-asset-fortplaylistathena",
+    "title": "Data asset: one FortPlaylistAthena playlist definition",
+    "service": "Fortnite Data Assets",
+    "method": "POST",
+    "url": "https://fngw-mcp-gc-livefn.ol.epicgames.com/api/v1/assets/Fortnite/:version/:netcl/FortPlaylistAthena/:playlistId",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": "{}",
+    "queryParams": [],
+    "purpose": "Returns the playlist asset for one playlist id and one build. It is the only route found that takes a playlist id in the path, so it can prove which playlist ids a build knows before a launch code is guessed.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:23"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 2,
+    "confidence": "MEDIUM",
+    "categories": ["content-config"],
+    "notes": "Neonite is an emulator, so the route may be its invention. The sibling route without the playlist id is at line 22. Version and netcl are the build values the launcher manifest gives."
+  },
+  {
+    "id": "v2-asset-fortnite-data",
+    "title": "Data asset: generic Fortnite data asset",
+    "service": "Fortnite Data Assets",
+    "method": "POST",
+    "url": "https://fngw-mcp-gc-livefn.ol.epicgames.com/api/v1/assets/Fortnite/:version/:netcl",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": "{}",
+    "queryParams": [],
+    "purpose": "The parent route of the playlist asset route. The v1 catalogue has no data-asset route at all.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:22"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "MEDIUM",
+    "categories": ["content-config", "assets-build"],
+    "notes": "Emulator source."
+  },
+  {
+    "id": "v2-profile-token-verify",
+    "title": "Profile token: verify a token so one process can act on a profile",
+    "service": "Fortnite MCP",
+    "method": "POST",
+    "url": "https://fngw-mcp-gc-livefn.ol.epicgames.com/fortnite/api/game/v2/profileToken/verify/:token",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": "not stated by the source",
+    "queryParams": [],
+    "purpose": "A profile token lets one process act on a profile without passing the account bearer around. This is the verify half; no public source shows a route that mints one.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:60"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 3,
+    "confidence": "MEDIUM",
+    "categories": ["account", "platform"],
+    "notes": "Emulator source. A lead to follow, not a tool: minting the token is the unknown part."
+  },
+  {
+    "id": "v2-worlds-accessible-to",
+    "title": "LEGO worlds: the worlds an account can reach",
+    "service": "Fortnite Worlds",
+    "method": "GET",
+    "url": "https://fngw-svc-gc-livefn.ol.epicgames.com/api/v1/namespace/fn/worlds/accessibleTo/:accountId",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Lists the persistent worlds (LEGO islands) that belong to or are shared with an account.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:65"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "MEDIUM",
+    "categories": ["content-config"],
+    "notes": "Emulator source."
+  },
+  {
+    "id": "v2-worlds-account-create",
+    "title": "LEGO worlds: create or fetch the account's world space",
+    "service": "Fortnite Worlds",
+    "method": "POST",
+    "url": "https://fngw-svc-gc-livefn.ol.epicgames.com/api/v1/namespace/fn/worlds/account/:accountId",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": "not stated by the source",
+    "queryParams": [],
+    "purpose": "The account-level world record.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:66"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "MEDIUM",
+    "categories": ["content-config"],
+    "notes": "Emulator source. A write, so treat it as untested until someone reads the real client's request."
+  },
+  {
+    "id": "v2-worlds-world-session",
+    "title": "LEGO worlds: the session for one world",
+    "service": "Fortnite Worlds",
+    "method": "GET",
+    "url": "https://fngw-svc-gc-livefn.ol.epicgames.com/api/v1/namespace/fn/worlds/world/:worldId/session",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "A world's live session, which is the closest thing to a join target for a persistent world.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:67"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "MEDIUM",
+    "categories": ["content-config", "matchmaking"],
+    "notes": "Emulator source."
+  },
+  {
+    "id": "v2-worlds-world-attest",
+    "title": "LEGO worlds: the matchmaking attestation for a world",
+    "service": "Fortnite Worlds",
+    "method": "GET",
+    "url": "https://fngw-svc-gc-livefn.ol.epicgames.com/api/v1/namespace/fn/worlds/world/:worldId/attest/:accountId",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Neonite's own handler name for it is legoMatchMakingToken, so it is the attestation a world matchmaking call needs.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:68"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 3,
+    "confidence": "MEDIUM",
+    "categories": ["matchmaking"],
+    "notes": "Emulator source. Interesting because it is a matchmaking token route that is not the player ticket route."
+  },
+  {
+    "id": "v2-content-controls-get",
+    "title": "Content controls: an account's zone and pin state",
+    "service": "Content Controls",
+    "method": "GET",
+    "url": "https://fngw-mcp-gc-livefn.ol.epicgames.com/content-controls/:accountId",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "Returns the content-control state that gates some playlists by age rating or region.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:56"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "MEDIUM",
+    "categories": ["settings-privacy"],
+    "notes": "Emulator source."
+  },
+  {
+    "id": "v2-content-controls-rules",
+    "title": "Content controls: the Fortnite rule set",
+    "service": "Content Controls",
+    "method": "GET",
+    "url": "https://fngw-mcp-gc-livefn.ol.epicgames.com/content-controls/:accountId/rules/namespaces/fn",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "The per-namespace rules that decide which content an account may launch.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:57"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "MEDIUM",
+    "categories": ["settings-privacy"],
+    "notes": "Emulator source."
+  },
+  {
+    "id": "v2-content-controls-verify-pin",
+    "title": "Content controls: verify the parental pin",
+    "service": "Content Controls",
+    "method": "POST",
+    "url": "https://fngw-mcp-gc-livefn.ol.epicgames.com/content-controls/:accountId/verify-pin",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": "not stated by the source",
+    "queryParams": [],
+    "purpose": "Checks the pin that unlocks restricted playlists.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:58"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "MEDIUM",
+    "categories": ["settings-privacy"],
+    "notes": "Emulator source."
+  },
+  {
+    "id": "v2-socs-settings-query",
+    "title": "SOCS settings: bulk read of the account's settings documents",
+    "service": "Fortnite SOCS",
+    "method": "POST",
+    "url": "https://fngw-mcp-gc-livefn.ol.epicgames.com/epic/socs/v1/users/:accountId/settings/query",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": "not stated by the source",
+    "queryParams": [],
+    "purpose": "Bulk read of the SOCS settings documents. Settings writes are pruned, but this read may name the document that holds a preferred playlist.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:232"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 3,
+    "confidence": "MEDIUM",
+    "categories": ["settings-privacy"],
+    "notes": "Emulator source. Find the document name here, then look for the matching write route."
+  },
+  {
+    "id": "v2-lfg-settings",
+    "title": "LFG: looking-for-group settings for Fortnite",
+    "service": "LFG Service",
+    "method": "GET",
+    "url": "https://lfg-service-prod.social.live.on.epicgames.com/api/v1/lfg/Fortnite/users/:accountId/settings",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "A party-finding service on the modern social hosts; the v1 catalogue has nothing from lfg-service or followers-service.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:124"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 4,
+    "confidence": "MEDIUM",
+    "categories": ["social"],
+    "notes": "Emulator source."
+  },
+  {
+    "id": "v2-content-seasonpasses",
+    "title": "Content website: season pass page",
+    "service": "Fortnite Content Website",
+    "method": "GET",
+    "url": "https://fortnitecontent-website-prod07.ol.epicgames.com/content/api/pages/fortnite-game/seasonpasses",
+    "auth": {
+      "required": true,
+      "type": "bearer-account-token",
+      "scope": "not stated by the source"
+    },
+    "requestBody": null,
+    "queryParams": [],
+    "purpose": "One of the fortnite-game content pages the client loads. The v1 catalogue has other pages from this host, not this one.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/HybridFNBR/Neonite/main/config/apiRoutes.js",
+      "locator": "config/apiRoutes.js:153"
+    },
+    "usableFromNormalAccount": "unknown",
+    "status": "untested",
+    "priority": 5,
+    "confidence": "MEDIUM",
+    "categories": ["content-config"],
+    "notes": "Emulator source."
+  }
+]
