@@ -95,7 +95,10 @@ class MainViewModel(application: Application) : MainViewModelAuth(application) {
                 appSettings = settings
             )
             log("Ready. Not signed in yet.")
-            log("Uploading a file replaces an existing file with the same name.")
+            log(
+                "Uploading a file replaces the cloud copy with the same name. " +
+                    "The copy on your phone stays."
+            )
             log("Some platform files, such as the Switch file, are hidden by default.")
 
             // No browser, no code. The saved sign-in is proved with one cheap call
