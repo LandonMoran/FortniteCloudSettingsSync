@@ -57,8 +57,8 @@ class PartyPrivacyTest {
         assertTrue(state.isCaptain)
         assertEquals(Joinability.INVITE_ONLY, state.joinability)
         assertEquals(InvitePermission.LEADER, state.invitePermission)
-        assertTrue(state.spoken.contains("Invite only."))
-        assertTrue(state.spoken.contains("Only the leader can invite."))
+        assertTrue(state.spoken.contains("only people you invite can join your party"))
+        assertTrue(state.spoken.contains("Who can invite: only the leader."))
     }
 
     @Test
