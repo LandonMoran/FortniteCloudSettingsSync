@@ -85,6 +85,66 @@ class SessionKeeperTest {
     }
 
     @Test
+    fun a_first_run_with_no_saved_sign_in_says_nothing() {
+        // Python starts on "Ready. Please login with your Epic Games account." and never says a
+        // sign-in ended, so an empty store is a first launch, not an ended session.
+        val epic = FakeEpicTransport()
+        val keeper = keeper(epic = epic)
+        assertNull(keeper.epicToken())
+        assertNull(keeper.lastFailure)
+        assertTrue(epic.requests.isEmpty())
+        assertTrue(!keeper.hasSignIn())
+    }
+
+    @Test
+    fun a_sign_out_says_nothing_on_the_next_launch() {
+        signedIn()
+        keeper().signOut()
+        val epic = FakeEpicTransport()
+        val keeper = keeper(epic = epic)
+        assertNull(keeper.epicToken())
+        assertNull(keeper.lastFailure)
+        assertTrue(epic.requests.isEmpty())
+    }
+
+    @Test
+    fun the_refresh_request_is_the_python_requests_request() {
+        // `app/src/test/resources/token/refresh_request_*.txt` holds the request `requests`
+        // builds with the same fields, made by `kotlin-core/epic-auth/tools/generate_token_cases.py`.
+        val cases = listOf(
+            "rt-1" to "refresh_request_plain_token.txt",
+            "rt+1/= x" to "refresh_request_escaped_token.txt",
+        )
+        for ((token, file) in cases) {
+            val store = MemoryTokenStore()
+            SessionKeeper(store, now = { clock }).saveSignIn(
+                accessToken = "eg1~old",
+                refreshToken = token,
+                accountId = ACCOUNT,
+                expiresInSeconds = 7200,
+                refreshExpiresInSeconds = 86400
+            )
+            clock += 7_200_000L
+            val epic = FakeEpicTransport(200 to REFRESHED_EPIC)
+            val keeper = SessionKeeper(
+                store = store,
+                epicTransport = epic,
+                partyTransport = FakePartyTransport(),
+                clientId = "ec684b8c687f479fadea3cb2ad83f5c6",
+                clientSecret = "e1f31c211f28413186262d37a13fc84d",
+                deploymentId = DEPLOYMENT,
+                now = { clock }
+            )
+            assertEquals("eg1~new", keeper.epicToken())
+            assertEquals(file, readResource("/token/$file"), epic.requests.single().render())
+        }
+    }
+
+    private fun readResource(path: String): String =
+        javaClass.getResourceAsStream(path)?.bufferedReader(Charsets.UTF_8)?.readText()
+            ?: error("missing resource $path")
+
+    @Test
     fun the_refresh_token_and_its_expiry_are_saved() {
         signedIn()
         val saved = store.read()!!
