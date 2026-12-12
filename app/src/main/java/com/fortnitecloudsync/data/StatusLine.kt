@@ -46,9 +46,14 @@ object PartyStatusLine {
     )
 
     /** The line for a party state, or for no party. */
-    fun text(state: PartyState?, selfAccountId: String, usual: UsualMode): String {
+    fun text(
+        state: PartyState?,
+        selfAccountId: String,
+        usual: UsualMode,
+        wording: Wording = Wording.SHORT
+    ): String {
         val party = state?.party
-        if (party == null || party.id.isBlank()) return noParty(usual)
+        if (party == null || party.id.isBlank()) return noParty(usual, wording)
 
         val code = playlistCode(party, selfAccountId)
         val named = code?.let { describe(it) }
@@ -65,13 +70,23 @@ object PartyStatusLine {
             "you are not the leader"
         }
 
-        return "$modeName, $teamWord, ${fillWord(fill)}. " +
-            "Party of ${countWord(size)}, $leader."
+        return when (wording) {
+            Wording.SHORT ->
+                "$modeName, $teamWord, ${fillWord(fill)}. Party of ${countWord(size)}, $leader."
+            Wording.FRIENDLY ->
+                "You are in $modeName, $teamWord, ${fillWord(fill)}. " +
+                    "Your party of ${countWord(size)}, $leader."
+        }
     }
 
     /** The line when there is no party. */
-    fun noParty(usual: UsualMode): String =
-        "No party. Your usual mode is ${usual.modeName}, ${usual.teamWord}, ${fillWord(usual.fill)}."
+    fun noParty(usual: UsualMode, wording: Wording = Wording.SHORT): String = when (wording) {
+        Wording.SHORT ->
+            "No party. Your usual mode is ${usual.modeName}, ${usual.teamWord}, ${fillWord(usual.fill)}."
+        Wording.FRIENDLY ->
+            "You are not in a party. Your usual mode is " +
+                "${usual.modeName}, ${usual.teamWord}, ${fillWord(usual.fill)}."
+    }
 
     /** The playlist code the party record carries, if it carries one. */
     fun playlistCode(party: PartyInfo, selfAccountId: String): String? {

@@ -3,25 +3,34 @@ package com.fortnitecloudsync.ui
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.AppSettings
+import com.fortnitecloudsync.data.AppSettingsStore
 import com.fortnitecloudsync.data.AuthRepository
 import com.fortnitecloudsync.data.CloudStorageRepository
 import com.fortnitecloudsync.data.DownloadSaver
 import com.fortnitecloudsync.data.InvitePermission
 import com.fortnitecloudsync.data.Joinability
 import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.GameMode
 import com.fortnitecloudsync.data.ModeSwitch
+import com.fortnitecloudsync.data.PartyChanges
 import com.fortnitecloudsync.data.PartyPrivacy
 import com.fortnitecloudsync.data.PartyStatusLine
+import com.fortnitecloudsync.data.ResultDetail
+import com.fortnitecloudsync.data.SharedPreferencesAppSettingsStore
 import com.fortnitecloudsync.data.Session
 import com.fortnitecloudsync.data.ShellState
 import com.fortnitecloudsync.data.ShellTab
 import com.fortnitecloudsync.data.StatusCache
 import com.fortnitecloudsync.data.TeamSize
 import com.fortnitecloudsync.data.UsualMode
+import com.fortnitecloudsync.data.Wording
 import com.fortnitecloudsync.data.model.CloudFile
 import com.fortnitecloudsync.data.model.FortniteSetting
 import com.fortnitecloudsync.data.model.SettingsGroup
@@ -32,13 +41,24 @@ import com.fortnitecloud.discovery.UrlConnectionTransport as DiscoveryTransport
 import com.fortnitecloudsync.eosparties.AcceptPartyInvite
 import com.fortnitecloudsync.eosparties.EosPartyApi
 import com.fortnitecloudsync.eosparties.FetchPartyState
+import com.fortnitecloudsync.eosparties.Friend
+import com.fortnitecloudsync.eosparties.Friends
 import com.fortnitecloudsync.eosparties.InvitePartyMember
+import com.fortnitecloudsync.eosparties.KickPartyMember
 import com.fortnitecloudsync.eosparties.PartyException
 import com.fortnitecloudsync.eosparties.PartyInvite
 import com.fortnitecloudsync.eosparties.PartyJoinRequest
 import com.fortnitecloudsync.eosparties.PartyState
+import com.fortnitecloudsync.eosparties.PromotePartyMember
 import com.fortnitecloudsync.eosparties.RequestToJoinParty
 import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import com.fortnitecloudsync.partysocial.ChatApi
+import com.fortnitecloudsync.partysocial.ChatException
+import com.fortnitecloudsync.partysocial.ChatKey
+import com.fortnitecloudsync.partysocial.ChatKeyStore
+import com.fortnitecloudsync.partysocial.ChatMessage
+import com.fortnitecloudsync.partysocial.EpicChat
+import com.fortnitecloudsync.partysocial.Whisper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +82,33 @@ private const val EXCHANGE_LIMIT_MS = 30_000L
 private data class ExchangeAnswer(val result: Result<String>?, val steps: List<String>)
 
 /** One member, as the Party tab speaks them. */
-data class PartyMemberLine(val name: String, val role: String, val platform: String)
+data class PartyMemberLine(
+    val accountId: String,
+    val name: String,
+    val role: String,
+    val platform: String
+)
+
+/** The two groups at the top of the Settings tab. */
+enum class SettingsPane { CHOICE, FORTNITE, APP }
+
+/** A switch he asked for, held until he confirms it. */
+data class PendingSwitch(val modeKey: String, val teamKey: String, val spoken: String)
+
+/** Where a chat goes: the party, or one friend. */
+data class ChatTarget(val title: String, val conversationId: String?, val friendId: String?)
+
+/** One line of a chat, with the name TalkBack says. */
+data class ChatLine(val id: String, val sender: String, val text: String, val mine: Boolean)
+
+/** The chat key, kept in the app's own files so it survives a launch. */
+private class FileChatKeyStore(context: Context) : ChatKeyStore {
+    private val file = File(context.filesDir, "chat-key.json")
+    override fun read(): String? = runCatching { file.readText() }.getOrNull()
+    override fun write(json: String) {
+        runCatching { file.writeText(json) }
+    }
+}
 
 data class AppState(
     val isAuthenticated: Boolean = false,
@@ -93,6 +139,26 @@ data class AppState(
     val joinability: Joinability? = null,
     val partyLoaded: Boolean = false,
     val partyBusy: Boolean = false,
+    val selfAccountId: String = "",
+    val partyId: String = "",
+    val isLeader: Boolean = false,
+    val chatConversationId: String = "",
+
+    // Inviting a friend, and the chat inside the Party tab.
+    val friendQuery: String = "",
+    val friends: List<Friend> = emptyList(),
+    val friendsBusy: Boolean = false,
+    val chatTarget: ChatTarget? = null,
+    val chatTitle: String = "",
+    val chatMessages: List<ChatLine> = emptyList(),
+    val chatText: String = "",
+    val chatBusy: Boolean = false,
+    val chatUnread: Int = 0,
+
+    // App settings, and a switch that waits for his yes.
+    val appSettings: AppSettings = AppSettings.DEFAULT,
+    val settingsPane: SettingsPane = SettingsPane.CHOICE,
+    val pendingSwitch: PendingSwitch? = null,
 
     // The Mode tab.
     val usualMode: UsualMode = UsualMode(),
@@ -127,14 +193,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var invitePermission: InvitePermission? = null
     private var usual = UsualMode()
     private var noticeSeq = 0L
+    private val settingsStore: AppSettingsStore = SharedPreferencesAppSettingsStore(application)
+    private var settings = AppSettings.DEFAULT
+    private var lastMembers: Map<String, String> = emptyMap()
+    private val chatStore: FileChatKeyStore = FileChatKeyStore(application)
+    private var chatApi: ChatApi? = null
+    private var chatKeys: ChatKey? = null
+    private var chat: EpicChat? = null
+    private var partyReadOnce = false
 
     init {
         val app = getApplication<Application>()
         usual = StatusCache.usualMode(app)
+        settings = settingsStore.read()
         _state.value = _state.value.copy(
             usualMode = usual,
-            statusLine = PartyStatusLine.noParty(usual),
-            appVersion = appVersion(app)
+            statusLine = PartyStatusLine.noParty(usual, settings.wording),
+            appVersion = appVersion(app),
+            appSettings = settings
         )
         log("Ready. Please login with your Epic Games account.")
         log("Note: Uploading files will automatically replace any existing files with the same name.")
@@ -210,20 +286,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchMode(modeKey: String, teamKey: String?) {
+        val mode = ModeCatalog.byKey(modeKey)
+        if (mode == null) {
+            speak("Unknown mode. Nothing was sent.")
+            return
+        }
+        if (settings.askBeforeSwitch) {
+            val team = TeamSize.byKey(teamKey ?: usual.teamKey) ?: TeamSize.SOLO
+            _state.value = _state.value.copy(
+                pendingSwitch = PendingSwitch(mode.key, team.key, "${mode.name}, ${team.key}")
+            )
+            speak("Switch to ${mode.name}, ${team.key}?")
+            return
+        }
+        launchSwitch(mode, teamKey)
+    }
+
+    /** He said yes to the switch question. */
+    fun confirmSwitch() {
+        val pending = _state.value.pendingSwitch ?: return
+        _state.value = _state.value.copy(pendingSwitch = null)
+        val mode = ModeCatalog.byKey(pending.modeKey) ?: return
+        launchSwitch(mode, pending.teamKey)
+    }
+
+    /** He said no. Nothing is sent. */
+    fun cancelSwitch() {
+        if (_state.value.pendingSwitch == null) return
+        _state.value = _state.value.copy(pendingSwitch = null)
+        speak("No switch made.")
+    }
+
+    private fun launchSwitch(mode: GameMode, teamKey: String?) {
         launchWithLoading {
-            val mode = ModeCatalog.byKey(modeKey)
-            if (mode == null) {
-                speak("Unknown mode. Nothing was sent.")
-                return@launchWithLoading
-            }
             val report = withContext(Dispatchers.IO) {
-                ModeSwitch({ Session.epicToken() }).launch(modeKey, teamKey)
+                ModeSwitch({ Session.epicToken() }).launch(mode.key, teamKey)
             }
             speak(report.spoken)
             if (!report.ok) return@launchWithLoading
             val team = TeamSize.byKey(teamKey ?: usual.teamKey) ?: TeamSize.SOLO
             usual = UsualMode(modeKey = mode.key, teamKey = team.key, fill = usual.fill)
             afterModeSwitch()
+            if (settings.vibrateOnSwitch) vibrate()
+        }
+    }
+
+    /** A short buzz, so he feels that the switch worked. */
+    private fun vibrate() {
+        runCatching {
+            val vibrator = getApplication<Application>()
+                .getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+            vibrator.vibrate(VibrationEffect.createOneShot(40L, VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
 
@@ -258,11 +371,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun afterModeSwitch() {
-        StatusCache.save(getApplication(), PartyStatusLine.text(partyState, Session.accountId().orEmpty(), usual), usual)
-        _state.value = _state.value.copy(
-            usualMode = usual,
-            statusLine = PartyStatusLine.text(partyState, Session.accountId().orEmpty(), usual)
-        )
+        val line = PartyStatusLine.text(partyState, Session.accountId().orEmpty(), usual, settings.wording)
+        StatusCache.save(getApplication(), line, usual)
+        _state.value = _state.value.copy(usualMode = usual, statusLine = line)
         refreshPartyInternal()
     }
 
@@ -339,16 +450,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.getOrNull()
             }
             invitePermission = privacy?.invitePermission
-            val line = PartyStatusLine.text(state, account, usual)
+            val line = PartyStatusLine.text(state, account, usual, settings.wording)
             StatusCache.save(getApplication(), line, usual)
             val leader = state.party?.leaderId.orEmpty()
             val members = state.party?.members.orEmpty().map { member ->
                 PartyMemberLine(
+                    accountId = member.accountId,
                     name = member.displayName.ifBlank { "Player " + member.accountId.takeLast(4) },
                     role = if (member.accountId == leader) "leader" else "member",
                     platform = PartyStatusLine.platform(member)
                 )
             }
+            val names = members.associate { it.accountId to it.name }
+            // Say who came and who went, but only after the first read of a party
+            // that was already there, so a launch does not read out the list.
+            if (partyReadOnce && settings.announceJoinLeave) {
+                PartyChanges.sentences(lastMembers, names).forEach { speak(it) }
+            }
+            lastMembers = names
+            partyReadOnce = true
             _state.value = _state.value.copy(
                 partyBusy = false,
                 partyLoaded = true,
@@ -357,7 +477,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 invites = state.invites,
                 joinRequests = state.joinRequests,
                 joinability = privacy?.joinability,
-                accountLabel = accountLabel()
+                accountLabel = accountLabel(),
+                selfAccountId = account,
+                partyId = state.party?.id.orEmpty(),
+                isLeader = leader.isNotBlank() && leader == account,
+                chatConversationId = state.party?.chatConversationId.orEmpty()
             )
         } catch (e: PartyException) {
             _state.value = _state.value.copy(partyBusy = false)
@@ -441,6 +565,327 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             speak(report.spoken)
             refreshPartyInternal()
         }
+    }
+
+    // App settings ----------------------------------------------------------------
+
+    fun openSettingsPane(pane: SettingsPane) {
+        _state.value = _state.value.copy(settingsPane = pane)
+    }
+
+    fun setAnnounceStatusOnOpen(on: Boolean) = updateSettings(
+        { it.copy(announceStatusOnOpen = on) },
+        "Say the status line when the app opens is ${said(on)}."
+    )
+
+    fun setResultDetail(detail: ResultDetail) = updateSettings(
+        { it.copy(resultDetail = detail) },
+        "Search result detail is ${detail.spoken}."
+    )
+
+    fun setResultsPerPage(size: Int) {
+        val chosen = if (size in AppSettings.PAGE_CHOICES) size else AppSettings.DEFAULT.resultsPerPage
+        updateSettings({ it.copy(resultsPerPage = chosen) }, "Results per page is $chosen.")
+    }
+
+    fun setAskBeforeSwitch(on: Boolean) = updateSettings(
+        { it.copy(askBeforeSwitch = on) },
+        "Ask before switching mode is ${said(on)}."
+    )
+
+    fun setAnnounceJoinLeave(on: Boolean) = updateSettings(
+        { it.copy(announceJoinLeave = on) },
+        "Tell me when someone joins or leaves my party is ${said(on)}."
+    )
+
+    fun setVibrateOnSwitch(on: Boolean) = updateSettings(
+        { it.copy(vibrateOnSwitch = on) },
+        "Confirm a switch with a short vibration is ${said(on)}."
+    )
+
+    fun setWording(wording: Wording) = updateSettings(
+        { it.copy(wording = wording) },
+        "Wording is ${wording.spoken}."
+    )
+
+    /** Save one setting, rebuild the status line in the new wording, and say it. */
+    private fun updateSettings(change: (AppSettings) -> AppSettings, sentence: String) {
+        settings = change(settings)
+        settingsStore.write(settings)
+        val account = Session.accountId().orEmpty()
+        val line = if (partyState.party == null) {
+            PartyStatusLine.noParty(usual, settings.wording)
+        } else {
+            PartyStatusLine.text(partyState, account, usual, settings.wording)
+        }
+        StatusCache.save(getApplication(), line, usual)
+        _state.value = _state.value.copy(appSettings = settings, statusLine = line)
+        speak(sentence)
+    }
+
+    private fun said(value: Boolean): String = if (value) "on" else "off"
+
+    // The rest of the party actions -------------------------------------------------
+
+    fun leaveParty() {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            val partyId = _state.value.partyId
+            if (partyId.isBlank()) {
+                speak("You are not in a party.")
+                return@launchWithLoading
+            }
+            try {
+                withContext(Dispatchers.IO) { KickPartyMember(api).leave(partyId) }
+                lastMembers = emptyMap()
+                partyReadOnce = false
+                speak("You left the party.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("I could not leave the party. Check your connection.")
+            }
+        }
+    }
+
+    fun promoteMember(accountId: String, name: String) {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            val partyId = _state.value.partyId
+            if (partyId.isBlank()) {
+                speak("You are not in a party.")
+                return@launchWithLoading
+            }
+            try {
+                withContext(Dispatchers.IO) { PromotePartyMember(api).promote(partyId, accountId) }
+                speak("$name is now the leader.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("I could not make $name the leader. Check your connection.")
+            }
+        }
+    }
+
+    fun kickMember(accountId: String, name: String) {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            val partyId = _state.value.partyId
+            if (partyId.isBlank()) {
+                speak("You are not in a party.")
+                return@launchWithLoading
+            }
+            try {
+                withContext(Dispatchers.IO) { KickPartyMember(api).kick(partyId, accountId) }
+                speak("You removed $name from the party.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("I could not remove $name. Check your connection.")
+            }
+        }
+    }
+
+    /** Find a friend by name, so one tap can invite them. */
+    fun searchFriends(query: String) {
+        _state.value = _state.value.copy(friendQuery = query)
+        if (query.isBlank()) {
+            _state.value = _state.value.copy(friends = emptyList(), friendsBusy = false)
+            return
+        }
+        val account = Session.accountId() ?: return
+        _state.value = _state.value.copy(friendsBusy = true)
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching {
+                    Friends(UrlConnectionTransport(), { Session.partyToken() }, account).search(query)
+                }.getOrNull()
+            }
+            if (_state.value.friendQuery != query) return@launch
+            if (found == null) {
+                _state.value = _state.value.copy(friendsBusy = false, friends = emptyList())
+                speak("I could not read your friends. Check your connection.")
+            } else {
+                _state.value = _state.value.copy(friendsBusy = false, friends = found)
+            }
+        }
+    }
+
+    fun inviteFriend(friend: Friend) {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            try {
+                withContext(Dispatchers.IO) { InvitePartyMember(api).invite(friend.accountId) }
+                speak("You invited ${friend.displayName}.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(inviteSentence(e, friend.displayName))
+            } catch (e: Exception) {
+                speak("I could not send the invite. Check your connection.")
+            }
+        }
+    }
+
+    /** The invite only works when his game is online and in a party. Say that plainly. */
+    private fun inviteSentence(error: PartyException, name: String): String = when {
+        error.errorCode?.contains("user_is_offline") == true ->
+            "$name is not online. Ask them to open Fortnite, then invite again."
+        error.errorCode?.contains("user_has_no_party") == true ->
+            "Your game is not in a party. Join the party in Fortnite, then invite again."
+        else -> error.speakable
+    }
+
+    // Chat, inside the Party tab ------------------------------------------------------
+
+    private class ChatTools(val chat: EpicChat, val api: ChatApi, val keys: ChatKey)
+
+    private fun chatTools(): ChatTools? {
+        val account = Session.accountId() ?: return null
+        val api = chatApi ?: ChatApi(UrlConnectionTransport(), { Session.partyToken() })
+            .also { chatApi = it }
+        val keys = chatKeys ?: ChatKey(
+            transport = UrlConnectionTransport(),
+            epicAccessToken = { Session.epicToken() },
+            accountId = account,
+            store = chatStore
+        ).also { chatKeys = it }
+        val chat = chat ?: EpicChat(api, keys, account).also { this.chat = it }
+        return ChatTools(chat, api, keys)
+    }
+
+    fun openPartyChat() {
+        val id = _state.value.chatConversationId
+        if (id.isBlank()) {
+            speak("There is no party chat yet.")
+            return
+        }
+        openChat(ChatTarget("Party chat", id, null), partyChat = true)
+    }
+
+    fun openWhisper(friend: Friend) {
+        openChat(ChatTarget(friend.displayName, null, friend.accountId), partyChat = false)
+    }
+
+    fun closeChat() {
+        _state.value = _state.value.copy(
+            chatTarget = null,
+            chatTitle = "",
+            chatMessages = emptyList(),
+            chatText = "",
+            chatBusy = false
+        )
+    }
+
+    fun chatDraft(text: String) {
+        _state.value = _state.value.copy(chatText = text)
+    }
+
+    private fun openChat(target: ChatTarget, partyChat: Boolean) {
+        val tools = chatTools() ?: return
+        val self = Session.accountId().orEmpty()
+        _state.value = _state.value.copy(
+            chatTarget = target,
+            chatTitle = target.title,
+            chatMessages = emptyList(),
+            chatText = "",
+            chatBusy = true
+        )
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val id = target.conversationId
+                        ?: target.friendId?.let { tools.chat.directConversationId(it) }
+                    if (id == null) {
+                        // No conversation yet: a first whisper starts it when he sends.
+                        return@runCatching Triple("", emptyList<ChatMessage>(), 0)
+                    }
+                    val type = if (partyChat) "party" else "dm"
+                    val messages = tools.chat.messages(id, type)
+                    val unread = tools.chat.conversations()
+                        .firstOrNull { it.id == id }?.unread ?: 0
+                    Triple(id, messages, unread)
+                }
+            }
+            if (_state.value.chatTarget?.title != target.title) return@launch
+            loaded.onSuccess { (id, messages, unread) ->
+                _state.value = _state.value.copy(
+                    chatTarget = target.copy(conversationId = id.ifBlank { target.conversationId }),
+                    chatMessages = chatLines(messages, self),
+                    chatUnread = unread,
+                    chatBusy = false
+                )
+            }.onFailure { error ->
+                _state.value = _state.value.copy(chatBusy = false)
+                speak(chatSentence(error))
+            }
+        }
+    }
+
+    private fun chatLines(messages: List<ChatMessage>, self: String): List<ChatLine> {
+        val names = buildMap {
+            putAll(_state.value.friends.associate { it.accountId to it.displayName })
+            putAll(_state.value.partyMembers.associate { it.accountId to it.name })
+        }
+        return messages.map { message ->
+            ChatLine(
+                id = message.id.ifBlank { message.senderId + message.text },
+                sender = names[message.senderId] ?: "A player",
+                text = message.text,
+                mine = message.senderId == self
+            )
+        }
+    }
+
+    fun sendChat() {
+        val target = _state.value.chatTarget ?: return
+        val text = _state.value.chatText.trim()
+        if (text.isEmpty()) return
+        val tools = chatTools() ?: return
+        val self = Session.accountId().orEmpty()
+        _state.value = _state.value.copy(chatBusy = true)
+        viewModelScope.launch {
+            val sent = withContext(Dispatchers.IO) {
+                runCatching {
+                    val friendId = target.friendId
+                    if (friendId == null) {
+                        val id = target.conversationId ?: _state.value.chatConversationId
+                        if (id.isBlank()) throw ChatException(null, "There is no party chat yet.")
+                        val recipients = _state.value.partyMembers.map { it.accountId }
+                        tools.chat.send(id, recipients, text, party = true)
+                    } else {
+                        // A chat that already exists takes the normal route. A first
+                        // message needs the game's whisper route.
+                        val existing = runCatching {
+                            tools.chat.directConversationId(friendId)
+                        }.getOrNull()
+                        if (existing != null) {
+                            tools.chat.send(existing, listOf(friendId), text)
+                        } else {
+                            Whisper(tools.api, tools.keys, self).send(friendId, text)
+                        }
+                    }
+                }
+            }
+            if (sent.isSuccess) {
+                _state.value = _state.value.copy(chatBusy = false, chatText = "")
+                speak("Sent")
+                val current = _state.value.chatTarget
+                if (current != null) {
+                    openChat(current, partyChat = current.friendId == null)
+                }
+            } else {
+                _state.value = _state.value.copy(chatBusy = false)
+                speak(chatSentence(sent.exceptionOrNull()))
+            }
+        }
+    }
+
+    private fun chatSentence(error: Throwable?): String {
+        val said = (error as? ChatException)?.speakable
+        return if (!said.isNullOrBlank()) said else "I could not reach chat. Check your connection."
     }
 
     fun getAuthorizationUrl(): String = authRepository.getAuthorizationUrl()
@@ -565,7 +1010,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = AppState(
             appVersion = version,
             usualMode = usual,
-            statusLine = PartyStatusLine.noParty(usual)
+            statusLine = PartyStatusLine.noParty(usual, settings.wording),
+            appSettings = settings
         )
         // Guard the backend session-clear. Every other call into the backend is wrapped
         // in error handling; logout was the lone exception, so any throwable from

@@ -1,12 +1,11 @@
 package com.fortnitecloudsync.data
 
 import android.content.Context
-import com.fortnitecloudsync.widget.StatusWidgetProvider
 
 /**
- * The last spoken status line, kept for the home screen widget and the shortcut.
- * A widget cannot read the party itself, so the app writes this whenever the line
- * changes.
+ * The last spoken status line and his usual mode, kept for the home screen
+ * shortcut. The shortcut says the line without opening the app to read the party
+ * first, so the app writes this whenever the line changes.
  */
 object StatusCache {
 
@@ -24,8 +23,6 @@ object StatusCache {
             .putString(TEAM, usual.teamKey)
             .putBoolean(FILL, usual.fill)
             .apply()
-        // The widget shows the same line, so redraw it now.
-        runCatching { StatusWidgetProvider.refresh(context) }
     }
 
     fun line(context: Context?): String {

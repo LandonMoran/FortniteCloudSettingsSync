@@ -1,0 +1,119 @@
+package com.fortnitecloudsync.data
+
+import com.fortnitecloud.discovery.ModeResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class MemorySettingsStore(var settings: AppSettings = AppSettings.DEFAULT) : AppSettingsStore {
+    var writes = 0
+    override fun read(): AppSettings = settings
+    override fun write(settings: AppSettings) {
+        this.settings = settings
+        writes += 1
+    }
+}
+
+class AppSettingsTest {
+
+    @Test
+    fun the_defaults_are_the_ones_he_starts_with() {
+        val settings = AppSettings.DEFAULT
+        assertTrue(settings.announceStatusOnOpen)
+        assertEquals(ResultDetail.FULL, settings.resultDetail)
+        assertEquals(10, settings.pageSize)
+        assertFalse(settings.askBeforeSwitch)
+        assertTrue(settings.announceJoinLeave)
+        assertFalse(settings.vibrateOnSwitch)
+        assertEquals(Wording.SHORT, settings.wording)
+    }
+
+    @Test
+    fun every_setting_survives_a_save_and_a_load() {
+        val written = AppSettings(
+            announceStatusOnOpen = false,
+            resultDetail = ResultDetail.NAME_ONLY,
+            resultsPerPage = 20,
+            askBeforeSwitch = true,
+            announceJoinLeave = false,
+            vibrateOnSwitch = true,
+            wording = Wording.FRIENDLY
+        )
+        assertEquals(written, AppSettings.from(written.toMap()))
+    }
+
+    @Test
+    fun an_unknown_or_broken_value_keeps_the_default() {
+        val loaded = AppSettings.from(
+            mapOf(
+                AppSettings.RESULTS_PER_PAGE to "12",
+                AppSettings.RESULT_DETAIL to "everything",
+                AppSettings.ASK_BEFORE_SWITCH to "maybe"
+            )
+        )
+        assertEquals(10, loaded.pageSize)
+        assertEquals(ResultDetail.FULL, loaded.resultDetail)
+        assertFalse(loaded.askBeforeSwitch)
+    }
+
+    @Test
+    fun the_store_reads_back_what_it_wrote() {
+        val store = MemorySettingsStore()
+        val next = AppSettings(resultsPerPage = 5, wording = Wording.FRIENDLY, askBeforeSwitch = true)
+        store.write(next)
+        assertEquals(next, store.read())
+        assertEquals(1, store.writes)
+    }
+
+    @Test
+    fun a_name_only_result_says_only_the_name() {
+        val result = ModeResult(code = "playlist_blitz", title = "Blitz Royale", teamSize = 1, maxPlayers = 32)
+        assertEquals("Blitz Royale", SearchSpeech.text(result, ResultDetail.NAME_ONLY))
+        assertTrue(
+            SearchSpeech.text(result, ResultDetail.FULL)
+                .startsWith("Blitz Royale, solo, 32 players")
+        )
+    }
+
+    @Test
+    fun the_list_stops_at_the_page_size_and_says_how_many_it_shows() {
+        val results = (1..12).map { ModeResult(code = "code$it", title = "Mode $it") }
+        assertEquals(5, SearchSpeech.page(results, 5).size)
+        assertEquals("Showing 5 of 12 matches.", SearchSpeech.pageNote(5, 12))
+        assertEquals("", SearchSpeech.pageNote(12, 12))
+    }
+
+    @Test
+    fun a_join_and_a_leave_are_one_sentence_each() {
+        val before = mapOf("a" to "Sam", "b" to "Lee")
+        val after = mapOf("a" to "Sam", "c" to "Kit")
+        assertEquals(
+            listOf("Kit joined your party.", "Lee left your party."),
+            PartyChanges.sentences(before, after)
+        )
+    }
+
+    @Test
+    fun no_change_says_nothing() {
+        val same = mapOf("a" to "Sam")
+        assertTrue(PartyChanges.sentences(same, same).isEmpty())
+    }
+
+    @Test
+    fun the_short_wording_stays_exactly_as_it_was() {
+        assertEquals(
+            "No party. Your usual mode is Zero Build, solo, no fill.",
+            PartyStatusLine.noParty(UsualMode(), Wording.SHORT)
+        )
+    }
+
+    @Test
+    fun the_friendly_wording_says_the_same_facts_in_more_words() {
+        val line = PartyStatusLine.noParty(UsualMode("blitz", "duo", true), Wording.FRIENDLY)
+        assertEquals(
+            "You are not in a party. Your usual mode is Blitz Royale, duo, fill on.",
+            line
+        )
+    }
+}

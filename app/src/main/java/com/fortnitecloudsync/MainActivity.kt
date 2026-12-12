@@ -22,10 +22,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fortnitecloudsync.data.AppBackend
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
+import com.fortnitecloudsync.ui.ShellActions
 import com.fortnitecloudsync.ui.ShellScreen
 import com.fortnitecloudsync.ui.WebLoginScreen
 import com.fortnitecloudsync.ui.theme.FortniteCloudTheme
-import com.fortnitecloudsync.widget.StatusWidgetProvider
 
 class MainActivity : ComponentActivity() {
 
@@ -35,7 +35,6 @@ class MainActivity : ComponentActivity() {
         // The settings catalogue reads two JSON files from a folder, so copy them out of the APK's
         // assets once and point the catalogue at the copy. This also sets up the saved session.
         AppBackend.prepare(this)
-        StatusWidgetProvider.refresh(this)
 
         val quickSwitch = intent?.action == ACTION_QUICK_SWITCH
 
@@ -71,7 +70,7 @@ class MainActivity : ComponentActivity() {
                             statusMessages = state.statusMessages
                         )
                     } else {
-                        // The widget button or the home screen shortcut landed here.
+                        // The home screen shortcut landed here.
                         LaunchedEffect(quickSwitch, state.isAuthenticated) {
                             if (quickSwitch && !quickSwitchDone) {
                                 quickSwitchDone = true
@@ -83,26 +82,48 @@ class MainActivity : ComponentActivity() {
                         }
                         ShellScreen(
                             state = state,
-                            onSelectTab = { tab -> viewModel.selectTab(tab) },
-                            onRefreshParty = { viewModel.refreshParty() },
-                            onChooseMode = { mode -> viewModel.chooseMode(mode) },
-                            onCancelModeChoice = { viewModel.cancelModeChoice() },
-                            onChooseTeam = { team -> viewModel.chooseTeam(team) },
-                            onSearch = { query -> viewModel.searchModes(query) },
-                            onSearchLive = { viewModel.searchLive() },
-                            onSwitchResult = { result -> viewModel.switchToResult(result) },
-                            onAcceptInvite = { invite -> viewModel.acceptInvite(invite) },
-                            onDeclineInvite = { invite -> viewModel.declineInvite(invite) },
-                            onAcceptRequest = { request -> viewModel.acceptJoinRequest(request) },
-                            onDeclineRequest = { request -> viewModel.declineJoinRequest(request) },
-                            onJoinability = { open -> viewModel.setJoinability(open) },
-                            onEditSettings = { viewModel.openSettingsEditor() },
-                            onBackFromSettings = { viewModel.closeSettingsEditor() },
-                            onApplySetting = { id, value -> viewModel.applySetting(id, value) },
-                            onDiscardSettings = { viewModel.discardSettings() },
-                            onSaveSettings = { viewModel.saveSettings(this@MainActivity) },
-                            onSignOut = { viewModel.logout() },
-                            onAddShortcut = { addHomeScreenShortcut() }
+                            actions = ShellActions(
+                                selectTab = { tab -> viewModel.selectTab(tab) },
+                                refreshParty = { viewModel.refreshParty() },
+                                chooseMode = { mode -> viewModel.chooseMode(mode) },
+                                cancelModeChoice = { viewModel.cancelModeChoice() },
+                                chooseTeam = { team -> viewModel.chooseTeam(team) },
+                                confirmSwitch = { viewModel.confirmSwitch() },
+                                cancelSwitch = { viewModel.cancelSwitch() },
+                                search = { query -> viewModel.searchModes(query) },
+                                searchLive = { viewModel.searchLive() },
+                                switchResult = { result -> viewModel.switchToResult(result) },
+                                acceptInvite = { invite -> viewModel.acceptInvite(invite) },
+                                declineInvite = { invite -> viewModel.declineInvite(invite) },
+                                acceptRequest = { request -> viewModel.acceptJoinRequest(request) },
+                                declineRequest = { request -> viewModel.declineJoinRequest(request) },
+                                joinability = { open -> viewModel.setJoinability(open) },
+                                leaveParty = { viewModel.leaveParty() },
+                                promoteMember = { id, name -> viewModel.promoteMember(id, name) },
+                                kickMember = { id, name -> viewModel.kickMember(id, name) },
+                                friendQuery = { query -> viewModel.searchFriends(query) },
+                                inviteFriend = { friend -> viewModel.inviteFriend(friend) },
+                                openPartyChat = { viewModel.openPartyChat() },
+                                openWhisper = { friend -> viewModel.openWhisper(friend) },
+                                closeChat = { viewModel.closeChat() },
+                                chatDraft = { text -> viewModel.chatDraft(text) },
+                                sendChat = { viewModel.sendChat() },
+                                openSettings = { pane -> viewModel.openSettingsPane(pane) },
+                                editSettings = { viewModel.openSettingsEditor() },
+                                backFromSettings = { viewModel.closeSettingsEditor() },
+                                applySetting = { id, value -> viewModel.applySetting(id, value) },
+                                discardSettings = { viewModel.discardSettings() },
+                                saveSettings = { viewModel.saveSettings(this@MainActivity) },
+                                announceOnOpen = { on -> viewModel.setAnnounceStatusOnOpen(on) },
+                                resultDetail = { detail -> viewModel.setResultDetail(detail) },
+                                resultsPerPage = { size -> viewModel.setResultsPerPage(size) },
+                                askBeforeSwitch = { on -> viewModel.setAskBeforeSwitch(on) },
+                                announceJoinLeave = { on -> viewModel.setAnnounceJoinLeave(on) },
+                                vibrateOnSwitch = { on -> viewModel.setVibrateOnSwitch(on) },
+                                wording = { wording -> viewModel.setWording(wording) },
+                                signOut = { viewModel.logout() },
+                                addShortcut = { addHomeScreenShortcut() }
+                            )
                         )
                     }
                 }
@@ -111,8 +132,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A pinned shortcut on the home screen. It is the same action the widget's
-     * button uses, so one tap from the home screen switches his usual mode.
+     * A pinned shortcut on the home screen. One tap switches his usual mode, and
+     * its name is spoken with the status line the app last stored.
      */
     private fun addHomeScreenShortcut() {
         val shortcut = ShortcutInfoCompat.Builder(this, "usual-mode")
@@ -127,7 +148,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** The widget button and the shortcut both use this action. */
+        /** The shortcut uses this action. */
         const val ACTION_QUICK_SWITCH = "com.fortnitecloudsync.action.SWITCH_USUAL_MODE"
     }
 }

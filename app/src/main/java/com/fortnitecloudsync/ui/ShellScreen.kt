@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -53,50 +58,80 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloudsync.data.AppSettings
 import com.fortnitecloudsync.data.GameMode
 import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.ResultDetail
+import com.fortnitecloudsync.data.SearchSpeech
 import com.fortnitecloudsync.data.ShellTab
 import com.fortnitecloudsync.data.ShellTabs
 import com.fortnitecloudsync.data.TeamSize
+import com.fortnitecloudsync.data.Wording
+import com.fortnitecloudsync.eosparties.Friend
 import com.fortnitecloudsync.eosparties.PartyInvite
 import com.fortnitecloudsync.eosparties.PartyJoinRequest
+
+/** Every action the shell can take. The screen only draws and calls these. */
+data class ShellActions(
+    val selectTab: (ShellTab) -> Unit = {},
+    val refreshParty: () -> Unit = {},
+    val chooseMode: (String) -> Unit = {},
+    val cancelModeChoice: () -> Unit = {},
+    val chooseTeam: (String) -> Unit = {},
+    val confirmSwitch: () -> Unit = {},
+    val cancelSwitch: () -> Unit = {},
+    val search: (String) -> Unit = {},
+    val searchLive: () -> Unit = {},
+    val switchResult: (ModeResult) -> Unit = {},
+    val acceptInvite: (PartyInvite) -> Unit = {},
+    val declineInvite: (PartyInvite) -> Unit = {},
+    val acceptRequest: (PartyJoinRequest) -> Unit = {},
+    val declineRequest: (PartyJoinRequest) -> Unit = {},
+    val joinability: (Boolean) -> Unit = {},
+    val leaveParty: () -> Unit = {},
+    val promoteMember: (String, String) -> Unit = { _, _ -> },
+    val kickMember: (String, String) -> Unit = { _, _ -> },
+    val friendQuery: (String) -> Unit = {},
+    val inviteFriend: (Friend) -> Unit = {},
+    val openPartyChat: () -> Unit = {},
+    val openWhisper: (Friend) -> Unit = {},
+    val closeChat: () -> Unit = {},
+    val chatDraft: (String) -> Unit = {},
+    val sendChat: () -> Unit = {},
+    val openSettings: (SettingsPane) -> Unit = {},
+    val editSettings: () -> Unit = {},
+    val backFromSettings: () -> Unit = {},
+    val applySetting: (String, String) -> Unit = { _, _ -> },
+    val discardSettings: () -> Unit = {},
+    val saveSettings: () -> Unit = {},
+    val announceOnOpen: (Boolean) -> Unit = {},
+    val resultDetail: (ResultDetail) -> Unit = {},
+    val resultsPerPage: (Int) -> Unit = {},
+    val askBeforeSwitch: (Boolean) -> Unit = {},
+    val announceJoinLeave: (Boolean) -> Unit = {},
+    val vibrateOnSwitch: (Boolean) -> Unit = {},
+    val wording: (Wording) -> Unit = {},
+    val signOut: () -> Unit = {},
+    val addShortcut: () -> Unit = {}
+)
 
 /**
  * The whole app after sign-in: four bottom tabs, and every one of them starts with
  * the same spoken status line before any button.
  *
- * Nothing sits behind a drawer or a long press. The team size question, the
- * invitations and the join requests are all plain buttons with spoken labels.
+ * Nothing sits behind a drawer or a long press. The team size question, the party
+ * actions, the chat and every setting are plain buttons with spoken labels.
  */
 @Composable
-fun ShellScreen(
-    state: AppState,
-    onSelectTab: (ShellTab) -> Unit,
-    onRefreshParty: () -> Unit,
-    onChooseMode: (String) -> Unit,
-    onCancelModeChoice: () -> Unit,
-    onChooseTeam: (String) -> Unit,
-    onSearch: (String) -> Unit,
-    onSearchLive: () -> Unit,
-    onSwitchResult: (ModeResult) -> Unit,
-    onAcceptInvite: (PartyInvite) -> Unit,
-    onDeclineInvite: (PartyInvite) -> Unit,
-    onAcceptRequest: (PartyJoinRequest) -> Unit,
-    onDeclineRequest: (PartyJoinRequest) -> Unit,
-    onJoinability: (Boolean) -> Unit,
-    onEditSettings: () -> Unit,
-    onBackFromSettings: () -> Unit,
-    onApplySetting: (String, String) -> Unit,
-    onDiscardSettings: () -> Unit,
-    onSaveSettings: () -> Unit,
-    onSignOut: () -> Unit,
-    onAddShortcut: () -> Unit
-) {
+fun ShellScreen(state: AppState, actions: ShellActions) {
     val view = LocalView.current
 
-    // The status line is the first thing heard when a tab opens.
+    // The status line is the first thing heard when a tab opens, unless he turned
+    // that off in App settings. The line is still on screen and still readable.
     LaunchedEffect(state.shell.tab, state.statusLine) {
-        if (state.statusLine.isNotBlank()) view.announceForAccessibility(state.statusLine)
+        if (state.appSettings.announceStatusOnOpen && state.statusLine.isNotBlank()) {
+            view.announceForAccessibility(state.statusLine)
+        }
     }
     // And every result, refusal or failure is said once.
     LaunchedEffect(state.noticeId) {
@@ -106,8 +141,18 @@ fun ShellScreen(
     if (state.shell.choosingMode != null) {
         TeamSizeDialog(
             mode = state.shell.choosingMode!!,
-            onPick = onChooseTeam,
-            onDismiss = onCancelModeChoice
+            onPick = actions.chooseTeam,
+            onDismiss = actions.cancelModeChoice
+        )
+    }
+
+    state.pendingSwitch?.let { pending ->
+        ConfirmDialog(
+            question = "Switch to ${pending.spoken}?",
+            confirm = "Switch",
+            dismiss = "Not now",
+            onConfirm = actions.confirmSwitch,
+            onDismiss = actions.cancelSwitch
         )
     }
 
@@ -117,7 +162,7 @@ fun ShellScreen(
                 ShellTabs.all.forEach { tab ->
                     NavigationBarItem(
                         selected = state.shell.tab == tab,
-                        onClick = { onSelectTab(tab) },
+                        onClick = { actions.selectTab(tab) },
                         icon = { Icon(tabIcon(tab), contentDescription = null) },
                         label = { Text(tab.label) },
                         modifier = Modifier.semantics { contentDescription = tab.spoken }
@@ -135,44 +180,13 @@ fun ShellScreen(
 
             Box(modifier = Modifier.weight(1f)) {
                 when (state.shell.tab) {
-                    ShellTab.MODE -> ModeTab(
-                        state = state,
-                        onChooseMode = onChooseMode,
-                        onSearch = onSearch,
-                        onSearchLive = onSearchLive,
-                        onSwitchResult = onSwitchResult
-                    )
+                    ShellTab.MODE -> ModeTab(state, actions)
 
-                    ShellTab.PARTY -> PartyTab(
-                        state = state,
-                        onRefresh = onRefreshParty,
-                        onJoinability = onJoinability,
-                        onAcceptInvite = onAcceptInvite,
-                        onDeclineInvite = onDeclineInvite,
-                        onAcceptRequest = onAcceptRequest,
-                        onDeclineRequest = onDeclineRequest
-                    )
+                    ShellTab.PARTY -> PartyTab(state, actions)
 
-                    ShellTab.SETTINGS -> if (state.settingsLoaded) {
-                        SettingsScreen(
-                            state = state,
-                            onBack = onBackFromSettings,
-                            onApply = onApplySetting,
-                            onDiscard = onDiscardSettings,
-                            onSave = onSaveSettings
-                        )
-                    } else {
-                        SettingsTab(
-                            state = state,
-                            onEditSettings = onEditSettings
-                        )
-                    }
+                    ShellTab.SETTINGS -> SettingsRoot(state, actions)
 
-                    ShellTab.ACCOUNT -> AccountTab(
-                        state = state,
-                        onSignOut = onSignOut,
-                        onAddShortcut = onAddShortcut
-                    )
+                    ShellTab.ACCOUNT -> AccountTab(state, actions)
                 }
             }
         }
@@ -186,7 +200,7 @@ private fun tabIcon(tab: ShellTab) = when (tab) {
     ShellTab.ACCOUNT -> Icons.Filled.AccountCircle
 }
 
-/** The one spoken line. It is the first focusable thing on every tab. */
+/** The one spoken line. It is the first thing on every tab. */
 @Composable
 private fun StatusLine(text: String) {
     Text(
@@ -220,21 +234,52 @@ private fun Notice(text: String) {
 }
 
 @Composable
-private fun ModeTab(
-    state: AppState,
-    onChooseMode: (String) -> Unit,
-    onSearch: (String) -> Unit,
-    onSearchLive: () -> Unit,
-    onSwitchResult: (ModeResult) -> Unit
+private fun ConfirmDialog(
+    question: String,
+    confirm: String,
+    dismiss: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
 ) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                question,
+                modifier = Modifier.semantics {
+                    contentDescription = question
+                    liveRegion = LiveRegionMode.Assertive
+                }
+            )
+        },
+        text = { Text(question, style = MaterialTheme.typography.bodyLarge) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "$confirm. $question" }
+            ) { Text(confirm) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.semantics { contentDescription = "$dismiss. $question" }
+            ) { Text(dismiss) }
+        }
+    )
+}
+
+@Composable
+private fun ModeTab(state: AppState, actions: ShellActions) {
     Column(modifier = Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = state.searchQuery,
-            onValueChange = onSearch,
+            onValueChange = actions.search,
             label = { Text("Search modes") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearchLive() }),
+            keyboardActions = KeyboardActions(onSearch = { actions.searchLive() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -243,7 +288,7 @@ private fun ModeTab(
         if (state.searchQuery.isNotBlank()) {
             // A button, not only the keyboard, so TalkBack can find it.
             Button(
-                onClick = onSearchLive,
+                onClick = actions.searchLive,
                 enabled = !state.searchBusy,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -263,12 +308,22 @@ private fun ModeTab(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
+            val shown = SearchSpeech.page(state.searchResults, state.appSettings.pageSize)
+            val note = SearchSpeech.pageNote(shown.size, state.searchResults.size)
+            if (note.isNotBlank()) {
+                Text(
+                    note,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .semantics { contentDescription = note }
+                )
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (state.searchResults.isEmpty() && !state.searchBusy) {
+                if (shown.isEmpty() && !state.searchBusy) {
                     item {
                         Text(
                             "No mode matches \"${state.searchQuery}\".",
@@ -276,18 +331,19 @@ private fun ModeTab(
                         )
                     }
                 }
-                items(state.searchResults, key = { it.code }) { result ->
+                items(shown, key = { it.code }) { result ->
+                    val line = SearchSpeech.text(result, state.appSettings.resultDetail)
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .clickable { onSwitchResult(result) }
-                            .semantics { contentDescription = result.speakable + ". Switch to this mode" },
+                            .clickable { actions.switchResult(result) }
+                            .semantics { contentDescription = "$line. Switch to this mode" },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
                         Text(
-                            text = result.speakable,
+                            text = line,
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.padding(16.dp)
                         )
@@ -299,7 +355,7 @@ private fun ModeTab(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
@@ -314,7 +370,7 @@ private fun ModeTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 64.dp)
-                        .clickable { onChooseMode(mode.key) }
+                        .clickable { actions.chooseMode(mode.key) }
                         .semantics { contentDescription = mode.spoken + " Pick this mode." },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -374,19 +430,41 @@ private fun TeamSizeDialog(
     )
 }
 
+// The Party tab -----------------------------------------------------------------
+
 @Composable
-private fun PartyTab(
-    state: AppState,
-    onRefresh: () -> Unit,
-    onJoinability: (Boolean) -> Unit,
-    onAcceptInvite: (PartyInvite) -> Unit,
-    onDeclineInvite: (PartyInvite) -> Unit,
-    onAcceptRequest: (PartyJoinRequest) -> Unit,
-    onDeclineRequest: (PartyJoinRequest) -> Unit
-) {
+private fun PartyTab(state: AppState, actions: ShellActions) {
+    var kickTarget by remember { mutableStateOf<PartyMemberLine?>(null) }
+    var leaveAsked by remember { mutableStateOf(false) }
+
+    kickTarget?.let { member ->
+        ConfirmDialog(
+            question = "Kick ${member.name}?",
+            confirm = "Kick",
+            dismiss = "Keep",
+            onConfirm = {
+                kickTarget = null
+                actions.kickMember(member.accountId, member.name)
+            },
+            onDismiss = { kickTarget = null }
+        )
+    }
+    if (leaveAsked) {
+        ConfirmDialog(
+            question = "Leave your party?",
+            confirm = "Leave",
+            dismiss = "Stay",
+            onConfirm = {
+                leaveAsked = false
+                actions.leaveParty()
+            },
+            onDismiss = { leaveAsked = false }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
@@ -397,7 +475,7 @@ private fun PartyTab(
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedButton(
-                    onClick = onRefresh,
+                    onClick = actions.refreshParty,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .semantics { contentDescription = "Refresh your party" }
@@ -417,19 +495,31 @@ private fun PartyTab(
         item {
             val open = state.joinability?.wire == "OPEN"
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                JoinabilityButton(
+                ChoiceButton(
                     text = "Open",
                     selected = open,
                     spoken = "Joinability Open" + if (open) ", selected" else "",
-                    onClick = { onJoinability(true) }
+                    onClick = { actions.joinability(true) }
                 )
-                JoinabilityButton(
+                ChoiceButton(
                     text = "Invite only",
                     selected = state.joinability?.wire == "INVITE_ONLY",
                     spoken = "Joinability Invite only" +
                         if (state.joinability?.wire == "INVITE_ONLY") ", selected" else "",
-                    onClick = { onJoinability(false) }
+                    onClick = { actions.joinability(false) }
                 )
+            }
+        }
+
+        if (state.partyId.isNotBlank()) {
+            item {
+                OutlinedButton(
+                    onClick = { leaveAsked = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .semantics { contentDescription = "Leave your party. Asks first." }
+                ) { Text("Leave party") }
             }
         }
 
@@ -446,23 +536,48 @@ private fun PartyTab(
                 )
             }
         } else {
-            items(state.partyMembers, key = { it.name + it.role }) { member ->
+            items(state.partyMembers, key = { it.accountId }) { member ->
                 val spoken = "${member.name}, ${member.role}, ${member.platform}"
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
                         .semantics { contentDescription = spoken },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(12.dp)) {
                         Text(member.name, style = MaterialTheme.typography.bodyLarge)
                         Text(
                             "${member.role}, ${member.platform}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val canPromote = state.isLeader && member.accountId != state.selfAccountId
+                        val canKick = state.isLeader && member.accountId != state.selfAccountId
+                        if (canPromote || canKick) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (canPromote) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            actions.promoteMember(member.accountId, member.name)
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .semantics {
+                                                contentDescription = "Make ${member.name} the leader"
+                                            }
+                                    ) { Text("Make ${member.name} the leader") }
+                                }
+                                if (canKick) {
+                                    OutlinedButton(
+                                        onClick = { kickTarget = member },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .semantics { contentDescription = "Kick ${member.name}. Asks first." }
+                                    ) { Text("Kick ${member.name}") }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -482,8 +597,8 @@ private fun PartyTab(
                 AnswerRow(
                     spoken = "Invitation from $name",
                     text = "Invitation from $name",
-                    onAccept = { onAcceptInvite(invite) },
-                    onDecline = { onDeclineInvite(invite) }
+                    onAccept = { actions.acceptInvite(invite) },
+                    onDecline = { actions.declineInvite(invite) }
                 )
             }
         }
@@ -502,16 +617,157 @@ private fun PartyTab(
                 AnswerRow(
                     spoken = "$name asks to join your party",
                     text = "$name asks to join your party",
-                    onAccept = { onAcceptRequest(request) },
-                    onDecline = { onDeclineRequest(request) }
+                    onAccept = { actions.acceptRequest(request) },
+                    onDecline = { actions.declineRequest(request) }
                 )
+            }
+        }
+
+        item {
+            Divider(modifier = Modifier.padding(vertical = 4.dp))
+            Text("Invite a friend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        }
+        item {
+            OutlinedTextField(
+                value = state.friendQuery,
+                onValueChange = actions.friendQuery,
+                label = { Text("Find a friend by name") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Find a friend by name" }
+            )
+        }
+        if (state.friendsBusy) {
+            item { Text("Looking for your friends.", style = MaterialTheme.typography.bodyMedium) }
+        }
+        if (state.friendQuery.isNotBlank() && !state.friendsBusy && state.friends.isEmpty()) {
+            item {
+                Text(
+                    "No friend matches \"${state.friendQuery}\".",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        items(state.friends, key = { "friend-" + it.accountId }) { friend ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(friend.displayName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = { actions.inviteFriend(friend) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Invite ${friend.displayName} to your party" }
+                ) { Text("Invite") }
+                Spacer(Modifier.size(8.dp))
+                OutlinedButton(
+                    onClick = { actions.openWhisper(friend) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Message ${friend.displayName}" }
+                ) { Text("Message") }
+            }
+        }
+
+        item {
+            Divider(modifier = Modifier.padding(vertical = 4.dp))
+            Text("Chat", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        }
+
+        if (state.chatTarget == null) {
+            item {
+                OutlinedButton(
+                    onClick = actions.openPartyChat,
+                    enabled = state.chatConversationId.isNotBlank() || state.partyId.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .semantics {
+                            contentDescription = "Open party chat" +
+                                if (state.chatUnread > 0) ", ${state.chatUnread} unread" else ""
+                        }
+                ) {
+                    Text(
+                        if (state.chatUnread > 0) "Party chat, ${state.chatUnread} unread" else "Party chat"
+                    )
+                }
+            }
+            item {
+                Text(
+                    "To send a direct message, search for a friend above and tap Message.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        state.chatTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = actions.closeChat,
+                        modifier = Modifier.semantics { contentDescription = "Close chat" }
+                    ) { Text("Close chat") }
+                }
+            }
+            if (state.chatMessages.isEmpty()) {
+                item {
+                    Text(
+                        "No messages yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+            }
+            items(state.chatMessages, key = { it.id }) { line ->
+                val spoken = if (line.mine) "You said: ${line.text}" else "${line.sender} said: ${line.text}"
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .semantics { contentDescription = spoken }
+                ) {
+                    Text(
+                        if (line.mine) "You" else line.sender,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(line.text, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            item {
+                OutlinedTextField(
+                    value = state.chatText,
+                    onValueChange = actions.chatDraft,
+                    label = { Text("Message") },
+                    singleLine = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Message text" }
+                )
+            }
+            item {
+                Button(
+                    onClick = actions.sendChat,
+                    enabled = !state.chatBusy && state.chatText.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .semantics { contentDescription = "Send the message" }
+                ) { Text(if (state.chatBusy) "Sending" else "Send") }
             }
         }
     }
 }
 
 @Composable
-private fun JoinabilityButton(
+private fun ChoiceButton(
     text: String,
     selected: Boolean,
     spoken: String,
@@ -562,58 +818,240 @@ private fun AnswerRow(
     }
 }
 
+// The Settings tab --------------------------------------------------------------
+
 @Composable
-private fun SettingsTab(
-    state: AppState,
-    onEditSettings: () -> Unit
-) {
+private fun SettingsRoot(state: AppState, actions: ShellActions) {
+    if (state.settingsLoaded) {
+        SettingsScreen(
+            state = state,
+            onBack = actions.backFromSettings,
+            onApply = actions.applySetting,
+            onDiscard = actions.discardSettings,
+            onSave = actions.saveSettings
+        )
+        return
+    }
+    when (state.settingsPane) {
+        SettingsPane.APP -> AppSettingsTab(state, actions)
+        SettingsPane.FORTNITE -> FortniteSettingsTab(state, actions)
+        SettingsPane.CHOICE -> SettingsChoiceTab(actions)
+    }
+}
+
+@Composable
+private fun SettingsChoiceTab(actions: ShellActions) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Text("Settings", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Your Fortnite settings",
-            style = MaterialTheme.typography.titleMedium
+            "Two groups. Fortnite settings changes the game's own settings. " +
+                "App settings changes how this app speaks and behaves.",
+            style = MaterialTheme.typography.bodyMedium
         )
+        Button(
+            onClick = { actions.openSettings(SettingsPane.FORTNITE) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .semantics { contentDescription = "Fortnite settings. Open the settings editor." }
+        ) { Text("Fortnite settings") }
+        Button(
+            onClick = { actions.openSettings(SettingsPane.APP) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .semantics { contentDescription = "App settings. Choose how the app speaks and behaves." }
+        ) { Text("App settings") }
+    }
+}
+
+@Composable
+private fun FortniteSettingsTab(state: AppState, actions: ShellActions) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        TextButton(
+            onClick = { actions.openSettings(SettingsPane.CHOICE) },
+            modifier = Modifier.semantics { contentDescription = "Back to the two settings groups" }
+        ) { Text("Back") }
+        Text("Fortnite settings", style = MaterialTheme.typography.titleMedium)
         Text(
             "This reads ClientSettings.Sav from your Epic account and changes it. " +
                 "Nothing changes in Fortnite until you save.",
             style = MaterialTheme.typography.bodyMedium
         )
         Button(
-            onClick = onEditSettings,
+            onClick = actions.editSettings,
             enabled = !state.isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .semantics { contentDescription = "Edit my Fortnite settings" }
-        ) {
-            Text("Edit my Fortnite settings")
-        }
+        ) { Text("Edit my Fortnite settings") }
         Notice(state.notice)
     }
 }
 
 @Composable
-private fun AccountTab(
-    state: AppState,
-    onSignOut: () -> Unit,
-    onAddShortcut: () -> Unit
-) {
+private fun AppSettingsTab(state: AppState, actions: ShellActions) {
+    val settings = state.appSettings
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            TextButton(
+                onClick = { actions.openSettings(SettingsPane.CHOICE) },
+                modifier = Modifier.semantics { contentDescription = "Back to the two settings groups" }
+            ) { Text("Back") }
+        }
+        item {
+            Text(
+                "App settings",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+        item { SettingLabel("Say the status line when the app opens", onOff(settings.announceStatusOnOpen)) }
+        item {
+            OnOffRow(
+                spoken = "Say the status line when the app opens, ${onOff(settings.announceStatusOnOpen)}",
+                onClick = { actions.announceOnOpen(!settings.announceStatusOnOpen) }
+            )
+        }
+
+        item { SettingLabel("Search result detail", settings.resultDetail.spoken) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResultDetail.entries.forEach { detail ->
+                    ChoiceButton(
+                        text = detail.spoken,
+                        selected = settings.resultDetail == detail,
+                        spoken = "Search result detail, ${detail.spoken}" +
+                            if (settings.resultDetail == detail) ", selected" else "",
+                        onClick = { actions.resultDetail(detail) }
+                    )
+                }
+            }
+        }
+
+        item { SettingLabel("Results per page", settings.pageSize.toString()) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppSettings.PAGE_CHOICES.forEach { size ->
+                    ChoiceButton(
+                        text = size.toString(),
+                        selected = settings.pageSize == size,
+                        spoken = "Results per page, $size" +
+                            if (settings.pageSize == size) ", selected" else "",
+                        onClick = { actions.resultsPerPage(size) }
+                    )
+                }
+            }
+        }
+
+        item { SettingLabel("Ask before switching mode", onOff(settings.askBeforeSwitch)) }
+        item {
+            OnOffRow(
+                spoken = "Ask before switching mode, ${onOff(settings.askBeforeSwitch)}",
+                onClick = { actions.askBeforeSwitch(!settings.askBeforeSwitch) }
+            )
+        }
+
+        item { SettingLabel("Tell me when someone joins or leaves my party", onOff(settings.announceJoinLeave)) }
+        item {
+            OnOffRow(
+                spoken = "Tell me when someone joins or leaves my party, ${onOff(settings.announceJoinLeave)}",
+                onClick = { actions.announceJoinLeave(!settings.announceJoinLeave) }
+            )
+        }
+
+        item { SettingLabel("Confirm a switch with a short vibration", onOff(settings.vibrateOnSwitch)) }
+        item {
+            OnOffRow(
+                spoken = "Confirm a switch with a short vibration, ${onOff(settings.vibrateOnSwitch)}",
+                onClick = { actions.vibrateOnSwitch(!settings.vibrateOnSwitch) }
+            )
+        }
+
+        item { SettingLabel("Wording", settings.wording.spoken) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Wording.entries.forEach { wording ->
+                    ChoiceButton(
+                        text = wording.label,
+                        selected = settings.wording == wording,
+                        spoken = "Wording, ${wording.spoken}" +
+                            if (settings.wording == wording) ", selected" else "",
+                        onClick = { actions.wording(wording) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                "Voice and speech rate belong to TalkBack. Change them in Android's TalkBack settings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun onOff(value: Boolean): String = if (value) "on" else "off"
+
+@Composable
+private fun SettingLabel(title: String, value: String) {
+    Column(modifier = Modifier.semantics { contentDescription = "$title, $value" }) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun OnOffRow(spoken: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .semantics { contentDescription = "Change. $spoken" }
+    ) { Text(if (spoken.endsWith("on")) "Turn off" else "Turn on") }
+}
+
+// The Account tab ---------------------------------------------------------------
+
+@Composable
+private fun AccountTab(state: AppState, actions: ShellActions) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Signed in as ${state.accountLabel.ifBlank { "your Epic account" }}", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Signed in as ${state.accountLabel.ifBlank { "your Epic account" }}",
+            style = MaterialTheme.typography.titleMedium
+        )
         Text(state.cloudStatus, style = MaterialTheme.typography.bodyLarge)
         Text("App version ${state.appVersion}", style = MaterialTheme.typography.bodyLarge)
         Notice(state.notice)
         Button(
-            onClick = onAddShortcut,
+            onClick = actions.addShortcut,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
@@ -622,7 +1060,7 @@ private fun AccountTab(
                 }
         ) { Text("Add a home screen shortcut") }
         Button(
-            onClick = onSignOut,
+            onClick = actions.signOut,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)

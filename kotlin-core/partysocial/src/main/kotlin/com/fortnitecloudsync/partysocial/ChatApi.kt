@@ -22,14 +22,19 @@ class ChatApi(
     private val userAgent: String = EpicUserAgent.VALUE
 ) {
 
-    fun call(method: String, path: String, body: String? = null): PartyResponse {
+    fun call(method: String, path: String, body: String? = null): PartyResponse =
+        callUrl(method, baseUrl + path, body)
+
+    // The same call with a full address, for the two chat routes that do not sit
+    // under the shared base: the whisper, which names the deployment.
+    fun callUrl(method: String, url: String, body: String? = null): PartyResponse {
         val token = accessToken()
         if (token.isNullOrBlank()) {
             throw ChatException(null, "You are not signed in, so I cannot read your messages.")
         }
         val request = PartyRequest(
             method = method,
-            url = baseUrl + path,
+            url = url,
             headers = buildMap {
                 put("Authorization", "Bearer $token")
                 put("Accept", "application/json")
