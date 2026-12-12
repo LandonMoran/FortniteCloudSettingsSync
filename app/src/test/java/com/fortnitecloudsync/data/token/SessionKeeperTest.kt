@@ -23,6 +23,12 @@ private class FakeEpicTransport(vararg answers: Pair<Int, String>) : EpicTranspo
     }
 }
 
+/** A transport that never answers, as on a lost connection. */
+private class UnreachableEpicTransport : EpicTransport {
+    override fun send(request: EpicRequest): EpicResponse =
+        throw java.io.IOException("no route to host")
+}
+
 private class FakePartyTransport(vararg answers: Pair<Int, String>) : PartyTransport {
     private val queue = answers.toMutableList()
     val requests = mutableListOf<PartyRequest>()
@@ -222,9 +228,83 @@ class SessionKeeperTest {
         val keeper = keeper(party = party)
 
         assertNull(keeper.partyToken())
-        assertEquals(SessionKeeper.SIGN_IN_AGAIN, keeper.lastFailure)
+        assertEquals(SessionKeeper.PARTY_REFUSED, keeper.lastFailure)
         assertNull(keeper.partyToken())
         assertEquals(2, party.requests.size)
+    }
+
+    @Test
+    fun a_first_run_with_no_saved_sign_in_says_nothing_about_an_ended_session() {
+        val epic = FakeEpicTransport()
+        val keeper = keeper(epic = epic)
+
+        assertNull(keeper.epicToken())
+        assertNull(keeper.lastFailure)
+        assertTrue(!keeper.hasSignIn())
+        assertTrue(epic.requests.isEmpty())
+        assertEquals(SignInProof.NO_SIGN_IN, keeper.prove())
+        assertNull(keeper.lastFailure)
+    }
+
+    @Test
+    fun a_signed_out_store_is_a_first_run_again_and_says_nothing() {
+        signedIn()
+        val keeper = keeper()
+        keeper.signOut()
+
+        assertNull(keeper.epicToken())
+        assertNull(keeper.lastFailure)
+        assertEquals(SignInProof.NO_SIGN_IN, keeper.prove())
+    }
+
+    @Test
+    fun a_saved_sign_in_is_proved_with_one_cheap_call() {
+        signedIn()
+        val epic = FakeEpicTransport(200 to """{"token":"eg1~old"}""")
+        val keeper = keeper(epic = epic)
+
+        assertEquals(SignInProof.WORKING, keeper.prove())
+
+        val request = epic.requests.single()
+        assertEquals("GET", request.method)
+        assertEquals(
+            "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/verify",
+            request.url
+        )
+        assertEquals("bearer eg1~old", request.headers.first { it.first == "Authorization" }.second)
+        assertNull(keeper.lastFailure)
+    }
+
+    @Test
+    fun a_saved_sign_in_epic_rejects_is_cleared_and_named_as_ended() {
+        signedIn()
+        val epic = FakeEpicTransport(401 to """{"errorCode":"invalid_token"}""")
+        val keeper = keeper(epic = epic)
+
+        assertEquals(SignInProof.REJECTED, keeper.prove())
+        assertTrue(!keeper.hasSignIn())
+        assertNull(keeper.lastFailure)
+        assertNull(store.read()!!.epicRefreshToken)
+    }
+
+    @Test
+    fun a_saved_sign_in_that_cannot_be_checked_is_kept_but_not_proved() {
+        signedIn()
+        val keeper = keeper(epic = UnreachableEpicTransport())
+
+        assertEquals(SignInProof.UNREACHABLE, keeper.prove())
+        assertTrue(keeper.hasSignIn())
+        assertEquals("rt-1", store.read()!!.epicRefreshToken)
+    }
+
+    @Test
+    fun a_renewal_that_gets_no_answer_does_not_blame_the_sign_in() {
+        signedIn()
+        val keeper = keeper(epic = UnreachableEpicTransport())
+        clock += 7_200_000L
+
+        assertNull(keeper.epicToken())
+        assertEquals(SessionKeeper.SIGN_IN_UNPROVED, keeper.lastFailure)
     }
 
     @Test
