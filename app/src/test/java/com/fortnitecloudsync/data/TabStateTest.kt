@@ -75,7 +75,73 @@ class TabStateTest {
             val line = TabSpeech.opening(tab)
             assertTrue(line, line.startsWith(tab.label))
         }
-        assertEquals("Quests tab. 7 tracked.", TabSpeech.opening(ShellTab.QUESTS, quests = 7))
+        assertEquals("Quests tab. 7 quests.", TabSpeech.opening(ShellTab.QUESTS, quests = 7))
+        assertEquals("Quests tab. 1 quest.", TabSpeech.opening(ShellTab.QUESTS, quests = 1))
+        assertEquals("Quests tab.", TabSpeech.opening(ShellTab.QUESTS))
+    }
+
+    @Test
+    fun the_locker_tab_says_its_counts_only_after_they_are_read() {
+        assertEquals("Locker tab. Not read yet.", TabSpeech.opening(ShellTab.LOCKER))
+
+        val read = LockerUiState(
+            loaded = true,
+            slots = listOf(
+                LockerSlotLine("skins", "Skins", "Peely"),
+                LockerSlotLine("backbling", "Back blings", "nothing")
+            ),
+            presets = listOf(LockerPresetLine(0, "Main")),
+            archivedCount = 4
+        )
+        assertEquals(
+            "Locker tab. 2 slots, 1 preset, 4 archived items.",
+            TabSpeech.opening(ShellTab.LOCKER, locker = read)
+        )
+    }
+
+    @Test
+    fun the_shop_tab_says_the_count_and_the_part_that_was_read() {
+        assertEquals("Shop tab. Not read yet.", TabSpeech.opening(ShellTab.SHOP))
+
+        val read = ShopUiState(
+            loaded = true,
+            part = ShopPart.DAILY,
+            lines = listOf(
+                ShopLine("a", "Skin", "800", 800, false),
+                ShopLine("b", "Pickaxe", "1,200", 1200, true)
+            )
+        )
+        assertEquals(
+            "Shop tab. 2 offers in the Daily part.",
+            TabSpeech.opening(ShellTab.SHOP, shop = read)
+        )
+    }
+
+    @Test
+    fun the_party_tab_says_how_many_players_or_that_there_is_no_party() {
+        assertEquals("Party tab. Not read yet.", TabSpeech.opening(ShellTab.PARTY))
+        assertEquals("Party tab. No party.", TabSpeech.opening(ShellTab.PARTY, partyPlayers = 0))
+        assertEquals("Party tab. 1 player.", TabSpeech.opening(ShellTab.PARTY, partyPlayers = 1))
+        assertEquals("Party tab. 2 players.", TabSpeech.opening(ShellTab.PARTY, partyPlayers = 2))
+    }
+
+    @Test
+    fun no_tab_sentence_uses_a_sight_word() {
+        val lines = ShellTabs.all.map { tab -> TabSpeech.opening(tab) } +
+            listOf(
+                TabSpeech.opening(ShellTab.LOCKER, locker = LockerUiState(loaded = true)),
+                TabSpeech.opening(ShellTab.SHOP, shop = ShopUiState(loaded = true)),
+                TabSpeech.opening(ShellTab.PARTY, partyPlayers = 3)
+            )
+        val banned = listOf("see", "look", "view", "tap", "click", "icon", "colour", "color")
+        for (line in lines) {
+            for (word in banned) {
+                assertTrue(
+                    "\"$line\" contains \"$word\"",
+                    !Regex("\\b${Regex.escape(word)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)
+                )
+            }
+        }
     }
 
     @Test
