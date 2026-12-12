@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here.
 
+## [1.0.10] - 2026-12-12
+
+### Changed
+- **The main screen code is now ten small files.** The one 60 KB file that held all
+the screen messages became ten files, each under 13 KB, one for each kind of work:
+app settings, state, party actions, the shared fields, the shell, chat, files, the
+Party tab, sign-in and the Fortnite settings editor. A small `MainViewModel.kt`
+still ties them together, so no screen code changed. Behaviour is the same.
+- **Every spoken message says what happened and what to do next.** For example, a
+refused sign-in says the code works once and expires in about 5 minutes, and to
+start the sign-in again. Declining a party invite says the invite is gone and to
+ask the player to invite you again. Uploading a file says the cloud copy is
+replaced and the copy on your phone stays. A failed Fortnite settings read says
+Epic sent no answer and to check the connection. A failed setting change says
+Epic did not keep it and to choose the value again.
+
 ## [1.0.9] - 2026-12-12
 
 ### Changed — the words
