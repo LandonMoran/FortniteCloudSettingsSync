@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.fortnitecloudsync.data.LockerPresetLine
 import com.fortnitecloudsync.data.LockerSlotLine
 import com.fortnitecloudsync.data.LockerUiState
-import com.fortnitecloudsync.eosparties.UrlConnectionTransport
 import com.fortnitecloudsync.locker.AthenaProfile
 import com.fortnitecloudsync.locker.CosmeticItem
 import com.fortnitecloudsync.locker.LockerCatalog
@@ -15,9 +14,9 @@ import com.fortnitecloudsync.locker.LockerGroup
 import com.fortnitecloudsync.locker.LockerName
 import com.fortnitecloudsync.locker.LockerPreset
 import com.fortnitecloudsync.locker.LockerService
-import com.fortnitecloudsync.locker.LockerVariant
 import com.fortnitecloudsync.locker.LockerSlotKind
 import com.fortnitecloudsync.locker.LockerSlots
+import com.fortnitecloudsync.locker.LockerVariant
 import com.fortnitecloudsync.locker.ProfileItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -211,7 +210,7 @@ class LockerViewModel(application: Application) : AndroidViewModel(application) 
                     slots = slotLines(),
                     openEquipped = equippedName(kind, row)
                 )
-                speak("$name is equipped.")
+                speak("Equipped $name. It is on your character now.")
             } catch (e: LockerException) {
                 speak(e.speakable)
             } catch (e: Exception) {
@@ -227,7 +226,7 @@ class LockerViewModel(application: Application) : AndroidViewModel(application) 
             currentStyle(kind, templateId, channel)
         }
         if (choices.isEmpty()) {
-            speak("${LockerName.tidy(templateId)} has no styles.")
+            speak("Could not open the styles of ${LockerName.tidy(templateId)}. This item has none.")
             return
         }
         _state.value = _state.value.copy(
@@ -264,7 +263,7 @@ class LockerViewModel(application: Application) : AndroidViewModel(application) 
                         choice.copy(selected = choice.tag == tag)
                     }
                 )
-                speak("Style $tag is now on $name.")
+                speak("Equipped $name with the $tag style. It is on your character now.")
             } catch (e: LockerException) {
                 speak(e.speakable)
             } catch (e: Exception) {
@@ -291,7 +290,7 @@ class LockerViewModel(application: Application) : AndroidViewModel(application) 
                 _state.value = _state.value.copy(slots = slotLines())
                 val kind = openKind()
                 if (kind != null) _state.value = _state.value.copy(openEquipped = equippedName(kind, _state.value.row))
-                speak("Preset $name is equipped.")
+                speak("Equipped the preset $name. Every item in it is on your character now.")
             } catch (e: LockerException) {
                 speak(e.speakable)
             } catch (e: Exception) {
