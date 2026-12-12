@@ -1,0 +1,10 @@
+POST /account/api/oauth/token HTTP/1.1
+Host: account-public-service-prod03.ol.epicgames.com
+User-Agent: python-requests/2.34.2
+Accept-Encoding: gzip, deflate
+Accept: */*
+Connection: keep-alive
+Authorization: basic ZWM2ODRiOGM2ODdmNDc5ZmFkZWEzY2IyYWQ4M2Y1YzY6ZTFmMzFjMjExZjI4NDEzMTg2MjYyZDM3YTEzZmM4NGQ=
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&refresh_token=rt-1&token_type=eg1
