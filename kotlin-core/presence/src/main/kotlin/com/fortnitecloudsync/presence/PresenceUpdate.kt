@@ -11,13 +11,27 @@ import com.fortnitecloudsync.eosparties.Json
  * error: a player in the lobby, in the menu, or at the end of a match has no
  * number. The app then says nothing about players left, and it never falls back to
  * a party size or a total player count.
+ *
+ * [playlist] and [inZone] come from the same props, and the countdown uses them:
+ * the playlist names the mode, and the zone says whether a match is running.
  */
 data class PresenceRecord(
     val accountId: String,
     val playersLeft: Int?,
     val richPresence: String?,
-    val namespaceMatched: Boolean
-)
+    val namespaceMatched: Boolean,
+    /** `GamePlaylistName`, such as `Playlist_RopeSmileSolo`. It names the mode. */
+    val playlist: String? = null,
+    /** `IsInZone`: true in a match, false in the lobby or the menu. */
+    val inZone: Boolean? = null
+) {
+    /** The mode this playlist names, or [MatchMode.UNKNOWN]. */
+    val mode: MatchMode get() = MatchModes.fromPlaylist(playlist)
+
+    val inMatch: Boolean get() = MatchPresence.inMatch(richPresence, inZone)
+
+    val inLobby: Boolean get() = MatchPresence.isLobby(richPresence, inZone)
+}
 
 /**
  * Reads the presence record and the typed props inside it.
@@ -60,7 +74,9 @@ object PresenceUpdate {
                 accountId = accountId,
                 playersLeft = playersAlive(props),
                 richPresence = typedText(props[EpicPresence.PROP_RICH_PRESENCE]),
-                namespaceMatched = true
+                namespaceMatched = true,
+                playlist = typedText(props[EpicPresence.PROP_PLAYLIST]),
+                inZone = typedBool(props[EpicPresence.PROP_IN_ZONE])
             )
         }
         return PresenceRecord(accountId, null, null, namespaceMatched = false)

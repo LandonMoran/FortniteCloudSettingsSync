@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Fortnite Cloud Sync</string>
+    <string name="app_name">Fortnite Manager</string>
     <string name="shortcut_usual_mode_short">Usual mode</string>
     <string name="shortcut_usual_mode_long">Switch to my usual mode</string>
 </resources>

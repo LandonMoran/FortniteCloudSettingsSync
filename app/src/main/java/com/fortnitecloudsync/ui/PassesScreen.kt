@@ -38,7 +38,7 @@ import com.fortnitecloudsync.data.PassesActions
 import com.fortnitecloudsync.data.PassesUiState
 
 /**
- * The Passes tab: read only.
+ * The Battle Pass tab: read only.
  *
  * The rewards keep the payload's own order and its own page grouping. There is
  * no tier number, because none is published, and there is no claim button,
@@ -61,8 +61,9 @@ fun PassesTab(state: PassesUiState, actions: PassesActions) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (state.busy) "Reading your passes." else "Passes",
-                    style = MaterialTheme.typography.titleSmall,
+                    if (state.busy) "Reading your Battle Pass." else "Battle Pass",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .weight(1f)
                         .semantics { heading() }
@@ -72,7 +73,7 @@ fun PassesTab(state: PassesUiState, actions: PassesActions) {
                     enabled = !state.busy,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Refresh your passes" }
+                        .semantics { contentDescription = "Refresh your Battle Pass" }
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))

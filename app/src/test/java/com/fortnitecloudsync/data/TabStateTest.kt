@@ -2,16 +2,17 @@ package com.fortnitecloudsync.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TabStateTest {
 
     @Test
-    fun there_are_exactly_eight_tabs_in_order() {
+    fun there_are_exactly_eight_tabs_in_the_order_he_asked_for() {
         assertEquals(
             listOf(
-                "Mode", "Party", "Locker", "Item shop",
-                "Progress", "Passes", "Settings", "Account"
+                "Settings", "Locker", "Shop", "Progress",
+                "Quests", "Battle Pass", "Party", "Presence"
             ),
             ShellTabs.all.map { it.label }
         )
@@ -19,23 +20,29 @@ class TabStateTest {
     }
 
     @Test
-    fun the_item_shop_sits_right_after_the_locker() {
+    fun every_tab_is_named_as_a_tab_for_talkback() {
+        ShellTabs.all.forEach { tab ->
+            assertTrue(tab.spoken, tab.spoken.endsWith(" tab"))
+            assertTrue(tab.spoken, tab.spoken.startsWith(tab.label))
+        }
+        assertEquals("Presence tab", ShellTab.PRESENCE.spoken)
+        assertEquals("Battle Pass tab", ShellTab.BATTLE_PASS.spoken)
+    }
+
+    @Test
+    fun locker_shop_progress_quests_and_the_pass_are_their_own_tabs() {
         assertEquals(ShellTab.LOCKER.ordinal + 1, ShellTab.SHOP.ordinal)
-        assertEquals("Item shop tab", ShellTab.SHOP.spoken)
-    }
-
-    @Test
-    fun progress_and_passes_sit_right_after_the_item_shop() {
         assertEquals(ShellTab.SHOP.ordinal + 1, ShellTab.PROGRESS.ordinal)
-        assertEquals(ShellTab.PROGRESS.ordinal + 1, ShellTab.PASSES.ordinal)
-        assertEquals("Progress tab", ShellTab.PROGRESS.spoken)
-        assertEquals("Passes tab", ShellTab.PASSES.spoken)
+        assertEquals(ShellTab.PROGRESS.ordinal + 1, ShellTab.QUESTS.ordinal)
+        assertEquals(ShellTab.QUESTS.ordinal + 1, ShellTab.BATTLE_PASS.ordinal)
+        assertEquals(ShellTab.BATTLE_PASS.ordinal + 1, ShellTab.PARTY.ordinal)
+        assertEquals(ShellTab.PARTY.ordinal + 1, ShellTab.PRESENCE.ordinal)
     }
 
     @Test
-    fun the_app_opens_on_mode() {
-        assertEquals(ShellTab.MODE, ShellTabs.default)
-        assertEquals(ShellTab.MODE, ShellState().tab)
+    fun the_app_opens_on_settings() {
+        assertEquals(ShellTab.SETTINGS, ShellTabs.default)
+        assertEquals(ShellTab.SETTINGS, ShellState().tab)
     }
 
     @Test
@@ -56,15 +63,41 @@ class TabStateTest {
     }
 
     @Test
-    fun leaving_the_mode_tab_closes_the_team_size_question() {
+    fun opening_a_tab_closes_the_team_size_question() {
         val state = ShellState().choose("blitz").open(ShellTab.PARTY)
         assertNull(state.choosingModeKey)
         assertEquals(ShellTab.PARTY, state.tab)
     }
 
     @Test
-    fun coming_back_to_the_mode_tab_does_not_reopen_the_question() {
-        val state = ShellState().choose("reload").open(ShellTab.ACCOUNT).open(ShellTab.MODE)
-        assertNull(state.choosingModeKey)
+    fun every_tab_speaks_its_own_name_when_it_opens() {
+        ShellTabs.all.forEach { tab ->
+            val line = TabSpeech.opening(tab)
+            assertTrue(line, line.startsWith(tab.label))
+        }
+        assertEquals("Quests tab. 7 tracked.", TabSpeech.opening(ShellTab.QUESTS, quests = 7))
+    }
+
+    @Test
+    fun the_presence_tab_speaks_the_count_first() {
+        val reading = PresenceUiState(
+            playersLeft = 47,
+            checked = true,
+            sentence = "47 players left",
+            mode = "Reload",
+            inMatch = true
+        )
+        assertEquals(
+            "Presence tab. 47 players left. Reload. In a match.",
+            TabSpeech.presence(reading)
+        )
+    }
+
+    @Test
+    fun the_presence_tab_invents_nothing_without_a_number() {
+        val reading = PresenceUiState(checked = true, mode = "Reload", inMatch = true)
+        assertEquals("Presence tab. Epic sent no number. Reload.", TabSpeech.presence(reading))
+        assertEquals("Presence tab. No reading yet.", TabSpeech.presence(null))
+        assertEquals("Presence tab. No reading yet.", TabSpeech.presence(PresenceUiState()))
     }
 }

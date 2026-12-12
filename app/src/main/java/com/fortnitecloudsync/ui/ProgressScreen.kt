@@ -1,23 +1,16 @@
 package com.fortnitecloudsync.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,14 +27,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fortnitecloudsync.data.ProgressActions
 import com.fortnitecloudsync.data.ProgressUiState
-import com.fortnitecloudsync.data.QuestLine
 
 /**
- * The Progress tab: the level, the XP, the account level, the season, and every
- * quest.
+ * The Progress tab: the level, the XP, the account level, the season and the wins.
  *
- * The XP is the number Epic keeps inside the current level. There is no line
- * about the next level, because Epic publishes no such number.
+ * Quests have their own tab now, so this screen says nothing about them. The XP is
+ * the number Epic keeps inside the current level; there is no line about the next
+ * level, because Epic publishes no such number.
  */
 @Composable
 fun ProgressTab(state: ProgressUiState, actions: ProgressActions) {
@@ -61,7 +53,8 @@ fun ProgressTab(state: ProgressUiState, actions: ProgressActions) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (state.busy) "Reading your progress." else "Progress",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .weight(1f)
                         .semantics { heading() }
@@ -87,21 +80,6 @@ fun ProgressTab(state: ProgressUiState, actions: ProgressActions) {
         item { StatLine(state.accountLevelText) }
         item { StatLine(state.seasonText) }
         item { StatLine(state.winsText) }
-
-        if (state.loaded && state.quests.isNotEmpty()) {
-            item {
-                Divider(modifier = Modifier.padding(vertical = 4.dp))
-                Text(
-                    "Quests",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.semantics { heading() }
-                )
-            }
-            items(state.quests, key = { it.templateId }) { quest ->
-                QuestRow(quest, actions)
-            }
-        }
     }
 }
 
@@ -113,29 +91,4 @@ private fun StatLine(text: String) {
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.semantics { contentDescription = text }
     )
-}
-
-@Composable
-private fun QuestRow(quest: QuestLine, actions: ProgressActions) {
-    // The words are read the first time this row is shown.
-    LaunchedEffect(quest.templateId) { actions.questText(quest.templateId) }
-    val spoken = quest.label + ", " + quest.progressText + if (quest.claimed) ", claimed" else ""
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clickable { actions.openQuest(quest.templateId) }
-            .semantics { contentDescription = "$spoken. Read this quest." },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(quest.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                quest.progressText + if (quest.claimed) ", claimed" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
 }
