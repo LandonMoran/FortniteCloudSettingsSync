@@ -140,4 +140,52 @@ class ShopCallsTest {
 
         assertTrue(transport.requests.single().body!!.contains("\"expectedTotalPrice\":1200"))
     }
+
+    @Test
+    fun the_balance_is_the_sum_of_every_mtxpurchased_item() {
+        val profile = """
+        {"profileChanges":[{"profile":{"items":{
+          "guid-800":{"templateId":"Currency:MtxPurchased","quantity":800,"attributes":{"platform":"Epic"}},
+          "guid-700":{"templateId":"Currency:MtxPurchased","quantity":700,"attributes":{"platform":"Live"}},
+          "guid-giveaway":{"templateId":"Currency:MtxGiveaway","quantity":500,"attributes":{"platform":"Epic"}}
+        }}}]}
+        """
+
+        val history = PurchaseHistory.parse(profile)
+
+        assertEquals(1500, history.balance)
+        assertEquals(null, history.returnTickets)
+    }
+
+    @Test
+    fun one_mtxpurchased_item_alone_is_a_balance() {
+        val profile = """
+        {"profileChanges":[{"profile":{"items":{
+          "guid-only":{"templateId":"Currency:MtxPurchased","quantity":800,"attributes":{"platform":"Epic"}}
+        }}}]}
+        """
+
+        assertEquals(800, PurchaseHistory.parse(profile).balance)
+    }
+
+    @Test
+    fun a_profile_without_a_currency_item_has_no_balance_and_no_invented_number() {
+        val profile = """
+        {"profileChanges":[{"profile":{"stats":{},"items":{
+          "guid-skin":{"templateId":"AthenaCharacter:character_new","quantity":1}
+        }}}]}
+        """
+
+        assertEquals(null, PurchaseHistory.parse(profile).balance)
+        assertEquals(null, PurchaseHistory.parse("not json").balance)
+        assertEquals(null, PurchaseHistory.EMPTY.balance)
+    }
+
+    @Test
+    fun the_history_shape_now_carries_the_balance_and_the_counts() {
+        val history = PurchaseHistory.parse(HISTORY)
+
+        assertEquals(14, history.refundsUsed)
+        assertEquals(null, history.balance)
+    }
 }

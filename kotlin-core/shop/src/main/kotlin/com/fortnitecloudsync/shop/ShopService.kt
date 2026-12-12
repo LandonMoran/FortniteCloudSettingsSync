@@ -23,10 +23,20 @@ data class ShopPurchase(
     val spokenDate: String get() = purchaseDate.take(10)
 }
 
-// common_core's stats.mtx_purchase_history: the refunds used and the purchases.
+// common_core, read in one QueryProfile call: the balance, the purchases and
+// the refund counts.
+//
+// The balance is the sum of the ordinary profile items whose templateId is
+// exactly `Currency:MtxPurchased`. Each of those items sits under its own GUID
+// key and carries its own `quantity`, so every one of them is counted.
+// `Currency:MtxGiveaway` is a different thing and is not counted.
 data class PurchaseHistory(
     val refundsUsed: Int,
-    val purchases: List<ShopPurchase>
+    val purchases: List<ShopPurchase>,
+    /** The V-Bucks balance, or null when the profile carried no MtxPurchased item. */
+    val balance: Int?,
+    /** Return Tickets, when the profile names them. */
+    val returnTickets: Int?
 ) {
     /** The newest few purchases, for the Purchases screen. */
     fun latest(count: Int): List<ShopPurchase> = purchases
@@ -36,7 +46,8 @@ data class PurchaseHistory(
     companion object {
         const val LATEST = 5
         const val STAT = "mtx_purchase_history"
-        val EMPTY = PurchaseHistory(0, emptyList())
+        const val CURRENCY_ITEM = "Currency:MtxPurchased"
+        val EMPTY = PurchaseHistory(0, emptyList(), null, null)
 
         /**
          * Read the common_core profile. The history sits in
@@ -46,24 +57,45 @@ data class PurchaseHistory(
         fun parse(text: String): PurchaseHistory {
             val root = runCatching { Json.mapOrNull(Json.parse(text)) }.getOrNull()
                 ?: return EMPTY
-            val stats = Json.listOrNull(root["profileChanges"]).orEmpty()
+            val profile = Json.listOrNull(root["profileChanges"]).orEmpty()
                 .mapNotNull { Json.mapOrNull(it) }
-                .mapNotNull { change -> Json.mapOrNull(change["profile"])?.let { Json.mapOrNull(it["stats"]) } }
+                .mapNotNull { change -> Json.mapOrNull(change["profile"]) }
                 .firstOrNull()
                 ?: return EMPTY
+            val stats = Json.mapOrNull(profile["stats"])
 
-            val raw = stats[STAT]
+            val raw = stats?.get(STAT)
             val history = when (raw) {
                 is String -> runCatching { Json.mapOrNull(Json.parse(raw)) }.getOrNull()
                 else -> Json.mapOrNull(raw)
-            } ?: return EMPTY
+            }
 
             return PurchaseHistory(
-                refundsUsed = ShopNumbers.int(history["refundsUsed"]) ?: 0,
-                purchases = Json.listOrNull(history["purchases"]).orEmpty().mapNotNull { entry ->
+                refundsUsed = ShopNumbers.int(history?.get("refundsUsed")) ?: 0,
+                purchases = Json.listOrNull(history?.get("purchases")).orEmpty().mapNotNull { entry ->
                     purchase(entry)
-                }
+                },
+                balance = balance(profile),
+                returnTickets = ShopNumbers.int(history?.get("refundCredits"))
             )
+        }
+
+        /**
+         * Sum every `Currency:MtxPurchased` item. Null means the profile carried
+         * none, so the screen says it could not read the balance and names no
+         * number.
+         */
+        fun balance(profile: Map<String, Any?>): Int? {
+            val items = Json.mapOrNull(profile["items"]) ?: return null
+            var found = false
+            var total = 0
+            for ((_, raw) in items) {
+                val item = Json.mapOrNull(raw) ?: continue
+                if (Json.text(item["templateId"]) != CURRENCY_ITEM) continue
+                found = true
+                total += ShopNumbers.int(item["quantity"]) ?: 0
+            }
+            return if (found) total else null
         }
 
         private fun purchase(raw: Any?): ShopPurchase? {

@@ -45,6 +45,7 @@ import com.fortnitecloudsync.data.ShopLine
 import com.fortnitecloudsync.data.ShopPart
 import com.fortnitecloudsync.data.ShopPurchaseLine
 import com.fortnitecloudsync.data.ShopUiState
+import com.fortnitecloudsync.data.ShopWording
 
 /**
  * The Item shop tab: Daily, Featured and Purchases.
@@ -108,14 +109,19 @@ private fun ShopRoot(state: ShopUiState, actions: ShopActions) {
 
         item { Notice(state.notice) }
 
-        // The profile does not say how many V-Bucks he has, so the app does not guess.
-        item {
-            Text(
-                "Balance not available",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { contentDescription = "Balance not available" }
-            )
+        // The balance is the profile's own sum, so the line is never a guess.
+        if (state.balanceText.isNotBlank()) {
+            item {
+                Text(
+                    state.balanceText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics {
+                        contentDescription = state.balanceText
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                )
+            }
         }
         item {
             Text(
@@ -261,12 +267,26 @@ private fun EntryScreen(state: ShopUiState, actions: ShopActions) {
 }
 
 private fun LazyListScope.purchasesSection(state: ShopUiState, actions: ShopActions) {
+    // A running count of the cancel and refund calls, not the Return Tickets.
     item {
         Text(
-            "Refunds used: ${state.refundsUsed}",
+            ShopWording.cancelled(state.refundsUsed),
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.semantics { contentDescription = "Refunds used: ${state.refundsUsed}" }
+            modifier = Modifier.semantics {
+                contentDescription = ShopWording.cancelled(state.refundsUsed)
+            }
         )
+    }
+    if (state.returnTickets != null) {
+        item {
+            Text(
+                ShopWording.returnTickets(state.returnTickets),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics {
+                    contentDescription = ShopWording.returnTickets(state.returnTickets)
+                }
+            )
+        }
     }
     if (state.purchasesBusy) {
         item { Text("Reading your purchases.", style = MaterialTheme.typography.bodyMedium) }

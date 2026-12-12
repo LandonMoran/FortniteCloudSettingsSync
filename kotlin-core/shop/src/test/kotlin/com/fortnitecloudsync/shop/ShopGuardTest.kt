@@ -162,6 +162,29 @@ class ShopGuardTest {
     }
 
     @Test
+    fun the_buy_body_matches_the_live_proven_one_byte_for_byte() {
+        assertEquals(
+            "{\"offerId\":\"v2:/105f0e347bcb272592f91e1230d0b81e9a6463a6b477affd48ed5f5833b75ac7\"," +
+                "\"purchaseQuantity\":1,\"currency\":\"MtxCurrency\",\"currencySubType\":\"\"," +
+                "\"expectedTotalPrice\":200," +
+                "\"gameContext\":\"GameContext: Frontend.CatabaScreen\"}",
+            ShopService.purchaseBody(
+                "v2:/105f0e347bcb272592f91e1230d0b81e9a6463a6b477affd48ed5f5833b75ac7",
+                200
+            )
+        )
+    }
+
+    @Test
+    fun the_refund_body_matches_the_live_proven_one_byte_for_byte() {
+        assertEquals(
+            "{\"purchaseId\":\"2026121201505233483986\",\"quickReturn\":true," +
+                "\"gameContext\":\"Frontend.AthenaLobby\"}",
+            ShopService.refundBody("2026121201505233483986")
+        )
+    }
+
+    @Test
     fun four_failures_become_plain_words() {
         assertEquals(
             "You do not have enough V-Bucks for that.",

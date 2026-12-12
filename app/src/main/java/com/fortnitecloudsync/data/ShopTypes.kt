@@ -1,5 +1,7 @@
 package com.fortnitecloudsync.data
 
+import java.util.Locale
+
 /** The three parts of the Item shop tab. */
 enum class ShopPart(val label: String) {
     DAILY("Daily"),
@@ -44,9 +46,13 @@ data class ShopUiState(
     val openOwned: Boolean = false,
     // The second question. Only its Buy press sends the call.
     val askingBuy: Boolean = false,
+    // The V-Bucks balance, said as `1,500 V-Bucks`. Blank until the profile is read.
+    val balanceText: String = "",
     val purchases: List<ShopPurchaseLine> = emptyList(),
     val purchasesBusy: Boolean = false,
     val refundsUsed: Int = 0,
+    // Return Tickets, when the profile names them.
+    val returnTickets: Int? = null,
     // The purchase whose refund question is open.
     val refunding: String? = null,
     val notice: String = "",
@@ -70,3 +76,23 @@ data class ShopActions(
     val confirmRefund: () -> Unit = {},
     val cancelRefund: () -> Unit = {}
 )
+
+/**
+ * The shop's fixed words. One place, so the screen, the view model and the tests
+ * say the same thing.
+ */
+object ShopWording {
+    const val BALANCE_UNKNOWN = "Balance could not be read"
+    const val CANCELLED = "Cancelled or refunded"
+    const val RETURN_TICKETS = "Return Tickets"
+
+    /** `1500` -> `1,500 V-Bucks`; null -> the one sentence for a failed read. */
+    fun balance(amount: Int?): String =
+        amount?.let { String.format(Locale.US, "%,d V-Bucks", it) } ?: BALANCE_UNKNOWN
+
+    /** `15` -> `Cancelled or refunded: 15`. */
+    fun cancelled(count: Int): String = "$CANCELLED: $count"
+
+    /** `2` -> `Return Tickets: 2`. */
+    fun returnTickets(count: Int): String = "$RETURN_TICKETS: $count"
+}

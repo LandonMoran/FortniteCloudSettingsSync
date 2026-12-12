@@ -10,6 +10,7 @@ import com.fortnitecloudsync.data.ShopLine
 import com.fortnitecloudsync.data.ShopPart
 import com.fortnitecloudsync.data.ShopPurchaseLine
 import com.fortnitecloudsync.data.ShopUiState
+import com.fortnitecloudsync.data.ShopWording
 import com.fortnitecloudsync.eosparties.UrlConnectionTransport
 import com.fortnitecloudsync.locker.ConnectToken
 import com.fortnitecloudsync.locker.LockerApi
@@ -104,7 +105,8 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
                 showCatalog()
                 _state.value = _state.value.copy(loaded = true, busy = false)
                 readOwned(account)
-                if (_state.value.part == ShopPart.PURCHASES) readHistory(account)
+                // The balance and the purchase counts come from the same read.
+                readHistory(account)
             } catch (e: ShopException) {
                 _state.value = _state.value.copy(busy = false)
                 speak(e.speakable)
@@ -207,19 +209,29 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
                 history = fresh
                 showHistory()
             } catch (e: ShopException) {
-                _state.value = _state.value.copy(purchasesBusy = false)
+                _state.value = _state.value.copy(
+                    purchasesBusy = false,
+                    balanceText = ShopWording.BALANCE_UNKNOWN
+                )
                 speak(e.speakable)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(purchasesBusy = false)
+                _state.value = _state.value.copy(
+                    purchasesBusy = false,
+                    balanceText = ShopWording.BALANCE_UNKNOWN
+                )
                 speak("I could not read your purchases. Check your connection.")
             }
         }
     }
 
     private fun showHistory() {
+        val balanceText = ShopWording.balance(history.balance)
+        val changed = balanceText != _state.value.balanceText
         _state.value = _state.value.copy(
             purchasesBusy = false,
             refundsUsed = history.refundsUsed,
+            balanceText = balanceText,
+            returnTickets = history.returnTickets,
             purchases = history.latest(PurchaseHistory.LATEST).map { purchase ->
                 ShopPurchaseLine(
                     purchaseId = purchase.purchaseId,
@@ -229,6 +241,8 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         )
+        // The balance is said once each time it arrives or changes.
+        if (changed) speak(balanceText)
     }
 
     // One entry ---------------------------------------------------------------
