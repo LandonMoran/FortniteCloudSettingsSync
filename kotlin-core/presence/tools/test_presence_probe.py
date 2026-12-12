@@ -5,122 +5,99 @@ Run from this folder:
     python3 -m unittest -v
 """
 
-import io
 import unittest
 
 import presence_probe as probe
 
 ACCOUNT = "0123456789abcdef0123456789abcdef"
 CODE = "abcdef0123456789abcdef0123456789"
+DEPLOYMENT = "62a9473a2dca46b29ccf17577fcf42d7"
 
 
 class TokenBodyTest(unittest.TestCase):
     def test_body_is_the_exact_live_string(self):
-        expected = (
-            "grant_type=exchange_code"
-            "&exchange_code=abcdef0123456789abcdef0123456789"
-            "&deployment_id=62a9473a2dca46b29ccf17577fcf42d7"
-            "&token_type=epic_id"
-            "&scope=basic_profile+friends_list+presence"
+        self.assertEqual(
+            "grant_type=exchange_code&exchange_code=abcdef0123456789abcdef0123456789",
+            probe.token_body(CODE),
         )
-        self.assertEqual(expected, probe.token_body(CODE))
+
+    def test_the_body_has_no_token_type_field(self):
+        self.assertNotIn("token_type", probe.token_body(CODE))
 
     def test_the_code_is_form_escaped(self):
-        self.assertIn("&exchange_code=a+b%2Bc&", probe.token_body("a b+c") + "&")
+        self.assertEqual("grant_type=exchange_code&exchange_code=a+b%2Bc", probe.token_body("a b+c"))
 
-    def test_basic_auth_is_the_fortnite_pc_client(self):
+    def test_basic_auth_is_the_desktop_client(self):
         self.assertEqual(
-            "Basic ZWM2ODRiOGM2ODdmNDc5ZmFkZWEzY2IyYWQ4M2Y1YzY6ZTFmMzFjMjExZjI4NDEzMTg2MjYyZDM3YTEzZmM4NGQ=",
+            "basic Yzg1ZjRjNjIzOGIwNGQzMzk5YmMwMDgwZTgzYjgzZmI6Yjc3NGUyMDctNmE0Ni00MjM4LWFlNzAtMWRjZDQ5YjE2MWQ3",
             probe.basic_auth(),
         )
 
-    def test_token_calls_have_the_proven_addresses(self):
+    def test_the_calls_have_the_proven_addresses(self):
         self.assertEqual(
             "https://account-public-service-prod.ol.epicgames.com/account/api/oauth/exchange",
             probe.EXCHANGE_URL,
         )
-        self.assertEqual("https://api.epicgames.dev/epic/oauth/v2/token", probe.TOKEN_URL)
-
-
-class HandshakeTest(unittest.TestCase):
-    def test_header_names_and_order(self):
-        text = probe.handshake_request("eos-token", "test-key")
-        lines = [line for line in text.split("\r\n") if line]
-        self.assertEqual("GET / HTTP/1.1", lines[0])
-        names = [line.split(":", 1)[0] for line in lines[1:]]
         self.assertEqual(
-            [
-                "Host",
-                "Upgrade",
-                "Connection",
-                "Sec-WebSocket-Key",
-                "Sec-WebSocket-Version",
-                "Authorization",
-                "Epic-Connect-Device-Id",
-                "Epic-Connect-Protocol",
-            ],
-            names,
+            "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token",
+            probe.TOKEN_URL,
         )
 
-    def test_the_device_id_header_is_sent_empty(self):
-        text = probe.handshake_request("eos-token", "test-key")
-        self.assertIn("Epic-Connect-Device-Id: \r\n", text)
-        self.assertIn("Epic-Connect-Protocol: stomp\r\n", text)
-        self.assertIn("Authorization: Bearer eos-token\r\n", text)
-        self.assertTrue(text.endswith("\r\n\r\n"))
-
-
-class FrameTest(unittest.TestCase):
-    def test_masked_text_frame_reads_back(self):
-        payload = b"CONNECT\naccept-version:1.2\n\n\x00"
-        frame = probe.encode_frame(probe.OP_TEXT, payload, b"\x01\x02\x03\x04")
-        self.assertEqual(0x81, frame[0])
-        self.assertTrue(frame[1] & 0x80, "a client frame is masked")
-        decoded = probe.read_frame(io.BytesIO(frame))
-        self.assertEqual(probe.OP_TEXT, decoded.opcode)
-        self.assertTrue(decoded.masked)
-        self.assertTrue(decoded.fin)
-        self.assertEqual(payload, decoded.payload)
-
-    def test_server_frame_with_130_byte_payload(self):
-        payload = bytes(index % 256 for index in range(130))
-        frame = bytes([0x81, 126]) + (130).to_bytes(2, "big") + payload
-        decoded = probe.read_frame(io.BytesIO(frame))
-        self.assertEqual(probe.OP_TEXT, decoded.opcode)
-        self.assertFalse(decoded.masked)
-        self.assertEqual(payload, decoded.payload)
-
-    def test_a_short_payload_uses_the_one_byte_length(self):
-        frame = probe.encode_frame(probe.OP_TEXT, b"hi", b"\x00\x00\x00\x00")
-        self.assertEqual(2, frame[1] & 0x7F)
-        self.assertEqual(b"hi", probe.read_frame(io.BytesIO(frame)).payload)
-
-
-class StompTest(unittest.TestCase):
-    def test_connect_frame_ends_with_a_nul(self):
-        frame = probe.connect_frame()
-        self.assertTrue(frame.startswith("CONNECT\n"))
-        self.assertTrue(frame.endswith("\x00"))
-        self.assertIn("accept-version:1.2\n", frame)
-
-    def test_subscribe_frame_names_the_account(self):
-        frame = probe.subscribe_frame(ACCOUNT)
-        self.assertTrue(frame.startswith("SUBSCRIBE\n"))
-        self.assertTrue(frame.endswith("\x00"))
-        self.assertIn("id:presence\n", frame)
-        self.assertIn(
-            "destination:62a9473a2dca46b29ccf17577fcf42d7/account/" + ACCOUNT + "\n",
-            frame,
-        )
-
-
-class RestUrlTest(unittest.TestCase):
-    def test_documented_rest_read(self):
+    def test_the_presence_url_asks_for_both_circles(self):
         self.assertEqual(
             "https://presence-public-service-prod.ol.epicgames.com"
-            "/presence/api/v1/_/" + ACCOUNT + "/presence?circle=self",
+            "/presence/api/v1/_/" + ACCOUNT + "/presence?circle=self&circle=friends",
             probe.presence_rest_url(ACCOUNT),
         )
+
+
+def answer(self_count="s49", include_self_count=True):
+    self_props = {"RichPresence": "sAthenaGameWithPlayers", "EOS_Platform": "XBL"}
+    if include_self_count:
+        self_props["Event_PlayersAlive"] = self_count
+    return [
+        {
+            "circle": "self",
+            "presences": [
+                {
+                    "accountId": ACCOUNT,
+                    "perNs": [{"ns": DEPLOYMENT, "props": self_props}],
+                }
+            ],
+        },
+        {
+            "circle": "friends",
+            "presences": [
+                {
+                    "accountId": "fedcba9876543210fedcba9876543210",
+                    "perNs": [{"ns": DEPLOYMENT, "props": {"Event_PlayersAlive": "s12"}}],
+                }
+            ],
+        },
+    ]
+
+
+class AnswerTest(unittest.TestCase):
+    def test_the_self_record_gives_the_number(self):
+        self.assertEqual(49, probe.players_left(probe.self_props(answer())))
+
+    def test_a_friends_number_is_never_read(self):
+        self.assertEqual(49, probe.players_left(probe.self_props(answer())))
+
+    def test_no_prop_means_no_number(self):
+        self.assertIsNone(probe.players_left(probe.self_props(answer(include_self_count=False))))
+
+    def test_another_game_namespace_gives_no_props(self):
+        document = answer()
+        document[0]["presences"][0]["perNs"][0]["ns"] = "a1b2c3d4e5f64789a0b1c2d3e4f56789"
+        self.assertIsNone(probe.self_props(document))
+
+    def test_the_prefixes_are_stripped(self):
+        self.assertEqual("49", probe.typed_value("s49"))
+        self.assertEqual("49", probe.typed_value("i49"))
+        self.assertEqual("true", probe.typed_value("btrue"))
+        self.assertIsNone(probe.typed_value("m{\"players\":4}"))
+        self.assertEqual("49", probe.typed_value(49))
 
 
 if __name__ == "__main__":
