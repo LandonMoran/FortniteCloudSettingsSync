@@ -6,47 +6,54 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Login
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fortnitecloudsync.R
 
 /**
- * The sign-in screen: one way in.
+ * The sign-in screen: one way in, and one state line.
  *
- * The app opens Epic's own sign-in page inside the app and reads the authorization code
- * from there, the same way FA11y signs in. There is no code to copy or paste.
+ * On a first run it says only that nobody is signed in yet. It never says a
+ * sign-in ended, because nothing ended. The one sentence in [signInError] is
+ * shown only when a saved sign-in really failed, and it says what to do next.
  */
 @Composable
 fun LoginScreen(
     onSignIn: () -> Unit,
     isLoading: Boolean,
-    statusMessages: List<String>
+    statusMessages: List<String>,
+    /** The one sentence a failed saved sign-in needs. Null when there is none. */
+    signInError: String? = null
 ) {
     val logListState = rememberLazyListState()
+    val intro = stringResource(R.string.login_intro)
+    val signInName = stringResource(R.string.login_button)
+    val signingInName = stringResource(R.string.login_state_signing_in)
 
     LaunchedEffect(statusMessages.size) {
         if (statusMessages.isNotEmpty()) {
@@ -60,33 +67,45 @@ fun LoginScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(
-                imageVector = Icons.Default.Cloud,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
             Text(
-                text = "Fortnite Manager",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
+                modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "Manage your Fortnite cloud settings",
+                text = intro,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                modifier = Modifier.semantics { contentDescription = intro }
             )
         }
 
-        // Sign-in card
+        // The one sentence a failed saved sign-in needs. TalkBack says it as soon
+        // as it appears, and the button below names the way out.
+        if (signInError != null) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        liveRegion = LiveRegionMode.Assertive
+                        contentDescription = signInError
+                    },
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                )
+            ) {
+                Text(
+                    text = signInError,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        }
+
         Card(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
@@ -96,23 +115,31 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Epic Games sign-in",
+                    text = stringResource(R.string.login_card_heading),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Divider()
-
                 Text(
-                    text = "The app opens Epic's own sign-in page, the same way FA11y does. " +
-                        "Sign in there and the app gets your sign-in code by itself. " +
-                        "Epic, Xbox and two-step sign-in all work.",
+                    text = stringResource(R.string.login_state_signed_out),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.login_how),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Button(
                     onClick = onSignIn,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .semantics {
+                            contentDescription = if (isLoading) signingInName else signInName
+                        },
                     enabled = !isLoading
                 ) {
                     if (isLoading) {
@@ -122,17 +149,14 @@ fun LoginScreen(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Signing in…")
+                        Text(stringResource(R.string.login_button_busy))
                     } else {
-                        Icon(Icons.Default.Login, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Sign in with Epic Games")
+                        Text(stringResource(R.string.login_button))
                     }
                 }
             }
         }
 
-        // Status log
         if (statusMessages.isNotEmpty()) {
             Card(
                 modifier = Modifier
@@ -145,17 +169,16 @@ fun LoginScreen(
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Status Log",
+                            text = stringResource(R.string.login_log_heading),
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() }
                         )
                         CopyLogButton(messages = statusMessages)
                     }
-                    Spacer(Modifier.height(4.dp))
                     LazyColumn(state = logListState) {
                         items(statusMessages) { message ->
                             Text(
@@ -163,12 +186,7 @@ fun LoginScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
-                                color = when {
-                                    message.contains("❌") || message.contains("error", ignoreCase = true) -> MaterialTheme.colorScheme.error
-                                    message.contains("✅") || message.contains("successful") || message.contains("succeeded") -> MaterialTheme.colorScheme.primary
-                                    message.contains("🔑") || message.contains("🔄") -> MaterialTheme.colorScheme.tertiary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
