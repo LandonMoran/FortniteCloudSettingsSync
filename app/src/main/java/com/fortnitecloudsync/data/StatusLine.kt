@@ -65,17 +65,17 @@ object PartyStatusLine {
             ?: if (code != null) teamFromSize(size) else usual.teamWord
         val fill = fillSetting(party, selfAccountId) ?: usual.fill
         val leader = if (party.leaderId.isNotBlank() && party.leaderId == selfAccountId) {
-            "you are the leader"
+            "You are the leader."
         } else {
-            "you are not the leader"
+            "You are not the leader."
         }
 
         return when (wording) {
             Wording.SHORT ->
-                "$modeName, $teamWord, ${fillWord(fill)}. Party of ${countWord(size)}, $leader."
+                "$modeName, $teamWord, ${fillWord(fill)}. ${partyWord(size)}. $leader"
             Wording.FRIENDLY ->
                 "You are in $modeName, $teamWord, ${fillWord(fill)}. " +
-                    "Your party of ${countWord(size)}, $leader."
+                    "${partyWord(size)}. $leader"
         }
     }
 
@@ -133,12 +133,13 @@ object PartyStatusLine {
 
     private fun fillWord(fill: Boolean): String = if (fill) "fill on" else "no fill"
 
-    private fun countWord(size: Int): String = when (size) {
-        1 -> "one"
-        2 -> "two"
-        3 -> "three"
-        4 -> "four"
-        else -> size.toString()
+    /** `2` -> `Party of two`; a larger party keeps its number. */
+    private fun partyWord(size: Int): String = when (size) {
+        1 -> "Party of one"
+        2 -> "Party of two"
+        3 -> "Party of three"
+        4 -> "Party of four"
+        else -> "Party of $size players"
     }
 
     private fun value(meta: Map<String, Any?>, keys: List<String>): String? {
