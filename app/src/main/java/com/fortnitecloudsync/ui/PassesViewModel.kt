@@ -45,7 +45,7 @@ class PassesViewModel(application: Application) : AndroidViewModel(application) 
     private fun token(): String? {
         val epic = Session.epicToken()
         if (epic.isNullOrBlank()) {
-            speak(Session.lastFailureSentence() ?: "Please sign in again.")
+            speak(Session.lastFailureSentence() ?: "Not signed in. Sign in to read your Battle Pass.")
             return null
         }
         return epic
@@ -62,7 +62,7 @@ class PassesViewModel(application: Application) : AndroidViewModel(application) 
             val season = withContext(Dispatchers.IO) { payload.battlePass() }
             if (season == null) {
                 _state.value = _state.value.copy(busy = false)
-                speak("The season pass could not be read. Check your connection.")
+                speak("The Battle Pass could not be read. Check your connection, then refresh it again.")
                 return@launch
             }
             val summaries = withContext(Dispatchers.IO) { payload.passes() }
@@ -123,7 +123,7 @@ class PassesViewModel(application: Application) : AndroidViewModel(application) 
             .flatMap { it.rewards }
             .firstOrNull { it.offerId == offerId }
         if (row == null && reward == null) {
-            speak("I could not find that reward.")
+            speak("That reward is not in this Battle Pass. Refresh the Battle Pass.")
             return
         }
         val name = (row?.name ?: reward?.itemName).orEmpty().ifBlank { offerId }
@@ -133,10 +133,10 @@ class PassesViewModel(application: Application) : AndroidViewModel(application) 
             ?: ""
         val claimed = row?.claimed ?: reward?.claimed ?: false
         val parts = ArrayList<String>()
-        parts.add(name)
+        parts.add("Reward. $name")
         if (description.isNotBlank()) parts.add(description)
         if (price.isNotBlank()) parts.add(price)
-        parts.add(if (claimed) "claimed" else "not claimed")
+        parts.add(if (claimed) "Claimed" else "Not claimed")
         speak(parts.joinToString(". ") + ".")
     }
 }

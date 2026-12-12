@@ -61,7 +61,11 @@ fun PassesTab(state: PassesUiState, actions: PassesActions) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (state.busy) "Reading your Battle Pass." else "Battle Pass",
+                    if (state.busy) {
+                        "Your Battle Pass. Reading."
+                    } else {
+                        "Your Battle Pass. Rewards from your Epic account."
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -77,21 +81,21 @@ fun PassesTab(state: PassesUiState, actions: PassesActions) {
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Refresh")
+                    Text("Refresh Battle Pass")
                 }
             }
         }
 
         item { Notice(state.notice) }
 
-        // Said once, so no one looks for a claim button that is not there.
+        // Said once, so no one waits for a claim button that is not there.
         item {
             Text(
-                "This screen is read only. It cannot claim a reward.",
+                "This tab only reads. It cannot claim a reward.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics {
-                    contentDescription = "This screen is read only. It cannot claim a reward."
+                    contentDescription = "This tab only reads. It cannot claim a reward."
                 }
             )
         }
@@ -170,20 +174,21 @@ private fun PageSection(page: PassPageLine, actions: PassesActions) {
 
 @Composable
 private fun RewardRow(reward: PassRewardLine, actions: PassesActions) {
-    val spoken = reward.name + ", " + reward.priceText + if (reward.claimed) ", claimed" else ""
+    val spoken = "Reward. " + reward.name + ". " + reward.priceText + ". " +
+        if (reward.claimed) "Claimed." else "Not claimed."
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clickable { actions.openReward(reward.offerId) }
-            .semantics { contentDescription = "$spoken. Read this reward." },
+            .semantics { contentDescription = "$spoken Open this reward for its description." },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(reward.name, style = MaterialTheme.typography.bodyLarge)
             Text(
-                reward.priceText + if (reward.claimed) ", claimed" else "",
+                reward.priceText + ", " + if (reward.claimed) "claimed" else "not claimed",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
