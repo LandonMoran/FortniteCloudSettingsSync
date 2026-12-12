@@ -95,6 +95,11 @@ internal fun PartyTab(state: AppState, actions: ShellActions) {
 
         item { Notice(state.notice) }
 
+        // How many players are left in his own match. The number comes from the one
+        // prop Epic sends (`Event_PlayersAlive`) and from nowhere else: no party size
+        // and no total player count stand in for it.
+        item { PlayersLeftSection() }
+
         item {
             Text("Joinability", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
