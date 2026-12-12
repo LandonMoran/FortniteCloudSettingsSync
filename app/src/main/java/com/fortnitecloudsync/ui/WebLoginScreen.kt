@@ -38,7 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -109,7 +110,7 @@ fun WebLoginScreen(
                 override fun onPageFinished(view: WebView, url: String?) {
                     loading = false
                     // Only the page path goes to the log: a sign-in URL can carry a code.
-                    onLog("Page loaded: ${pagePath(url)}")
+                    onLog("Epic page loaded: ${pagePath(url)}")
                     if (captured) return
                     // Epic's redirect page is the one that hands over the code.
                     val codePage = (url ?: "").contains("/id/api/redirect")
@@ -133,8 +134,8 @@ fun WebLoginScreen(
                                     AppBackend.readSignInPage(url ?: "", text, source)
                                 }
                             } catch (e: Exception) {
-                                onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
-                                banner = "The sign-in reader failed: ${e.message ?: "unknown error"}"
+                                onLog("The sign-in reader failed: ${e.message ?: "unknown reason"}")
+                                banner = "The sign-in reader failed. Sign in again."
                                 showRetry = true
                                 return@launch
                             }
@@ -144,36 +145,35 @@ fun WebLoginScreen(
                                     if (!captured && !code.isNullOrBlank()) {
                                         captured = true
                                         finishing = true
-                                        banner = "Signing you in with Epic…"
+                                        banner = "Signing in to Epic. Wait for the app."
                                         showRetry = false
-                                        onLog("✅ Captured the Epic sign-in code")
+                                        onLog("Epic sent the sign-in code.")
                                         onCodeCaptured(code)
                                     }
                                 }
                                 "load" -> {
                                     if (step.message != null) {
                                         banner = step.message
-                                        onLog("⚠️ The code page had no code yet")
+                                        onLog("Epic's page had no code yet.")
                                     }
                                     step.url?.let { next ->
-                                        onLog("Following Epic's redirect")
+                                        onLog("Following Epic's next page.")
                                         view.loadUrl(next)
                                     }
                                 }
                                 "stop" -> {
                                     banner = step.message
                                     showRetry = true
-                                    onLog("⚠️ Epic did not sign this browser in to Fortnite")
+                                    onLog("Epic did not sign this browser in to Fortnite. Sign in again.")
                                 }
                                 else -> {
                                     // Still working on the code page: read it again, then
                                     // say what is happening so the screen is not frozen.
                                     if (codePage && reads < maxReads) {
-                                        onLog("The code page had no code yet " +
-                                            "(read $reads of $maxReads)")
+                                        onLog("Epic's page had no code yet. Try $reads of $maxReads.")
                                         view.postDelayed({ if (!captured) read() }, 1500)
                                     } else if (banner == null) {
-                                        banner = "Finish signing in on the page. " +
+                                        banner = "Finish signing in on Epic's page. " +
                                             "The app carries on by itself."
                                     }
                                 }
@@ -188,7 +188,7 @@ fun WebLoginScreen(
                                 .getOrNull()
                             val page = value?.let { runCatching { JSONObject(it) }.getOrNull() }
                             if (page == null) {
-                                onLog("⚠️ The page could not be read (read $reads of $maxReads)")
+                                onLog("Epic's page could not be read. Try $reads of $maxReads.")
                                 if (reads < maxReads) {
                                     view.postDelayed({ if (!captured) read() }, 1500)
                                     return@evaluateJavascript
@@ -222,7 +222,7 @@ fun WebLoginScreen(
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        onLog("❌ WebView error: ${error?.description ?: "unknown"}")
+                        onLog("Epic's page did not load: ${error?.description ?: "unknown reason"}")
                     }
                 }
             }
@@ -230,7 +230,7 @@ fun WebLoginScreen(
     }
 
     // The code is traded for a token outside this screen: when that fails, say why here
-    // instead of leaving "Signing you in…" on the screen. Only an answer to a code this
+    // instead of leaving "Signing in to Epic" on the screen. Only an answer to a code this
     // screen handed over counts: an older sentence, such as one from a launch that never
     // had a session, must not stop the page reader, or the browser would sit on Epic's
     // account page and the code would never be asked for.
@@ -244,12 +244,12 @@ fun WebLoginScreen(
     }
 
     LaunchedEffect(Unit) {
-        onLog("🌐 In-app sign-in opened; loading Epic's sign-in page…")
+        onLog("Sign-in opened. Epic's page is loading.")
         val urls = try {
             withContext(Dispatchers.IO) { AppBackend.signInStart() }
         } catch (e: Exception) {
-            onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
-            banner = "The app settings reader did not start. Try reinstalling the app."
+            onLog("The sign-in reader failed: ${e.message ?: "unknown reason"}")
+            banner = "The app could not start the sign-in reader. Reinstall the app."
             showRetry = true
             return@LaunchedEffect
         }
@@ -264,22 +264,27 @@ fun WebLoginScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Sign in with Epic Games") },
+                title = { Text("Sign in to Epic") },
                 navigationIcon = {
                     IconButton(onClick = onCancel) {
-                        Icon(Icons.Default.Close, contentDescription = "Cancel sign-in")
+                        Icon(Icons.Default.Close, contentDescription = "Cancel sign-in and go back")
                     }
                 }
             )
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Text(
+                text = "Epic's own sign-in page. It signs in your Epic account.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
             banner?.let { message ->
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = message }
+                        .semantics { liveRegion = LiveRegionMode.Assertive }
                 ) {
                     Row(
                         modifier = Modifier
@@ -306,7 +311,7 @@ fun WebLoginScreen(
                                     }
                                     if (loginUrl.isNotBlank()) webView.loadUrl(loginUrl)
                                 }
-                            }) { Text(if (finishing) "Start over" else "Try again") }
+                            }) { Text("Sign in again") }
                         }
                     }
                 }
