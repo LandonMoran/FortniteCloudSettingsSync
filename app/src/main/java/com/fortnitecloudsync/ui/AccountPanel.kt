@@ -12,11 +12,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
+/**
+ * The Account screen, inside the Settings tab: who is signed in, what the cloud
+ * holds, the app version and the way out.
+ *
+ * Every line is written to be heard, and each button names what it does and what
+ * happens next.
+ */
 @Composable
 internal fun AccountTab(state: AppState, actions: ShellActions) {
+    val name = state.accountLabel.ifBlank { "your Epic account" }
+    val version = state.appVersion.ifBlank { "unknown" }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -24,11 +34,25 @@ internal fun AccountTab(state: AppState, actions: ShellActions) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "Signed in as ${state.accountLabel.ifBlank { "your Epic account" }}",
-            style = MaterialTheme.typography.titleMedium
+            "Account. Your Epic sign-in, the cloud and this app's version.",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() }
         )
-        Text(state.cloudStatus, style = MaterialTheme.typography.bodyLarge)
-        Text("App version ${state.appVersion}", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "Signed in as $name.",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { contentDescription = "Signed in as $name." }
+        )
+        Text(
+            state.cloudStatus,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.semantics { contentDescription = state.cloudStatus }
+        )
+        Text(
+            "App version $version.",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.semantics { contentDescription = "App version $version." }
+        )
         Notice(state.notice)
         Button(
             onClick = actions.addShortcut,
@@ -36,7 +60,8 @@ internal fun AccountTab(state: AppState, actions: ShellActions) {
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .semantics {
-                    contentDescription = "Add a home screen shortcut to switch your usual mode"
+                    contentDescription =
+                        "Add a home screen shortcut. It switches your usual mode when you open it."
                 }
         ) { Text("Add a home screen shortcut") }
         Button(
@@ -44,7 +69,9 @@ internal fun AccountTab(state: AppState, actions: ShellActions) {
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .semantics { contentDescription = "Sign out of your Epic account" }
-        ) { Text("Sign out") }
+                .semantics {
+                    contentDescription = "Sign out of Epic. The app returns to the sign-in screen."
+                }
+        ) { Text("Sign out of Epic") }
     }
 }
