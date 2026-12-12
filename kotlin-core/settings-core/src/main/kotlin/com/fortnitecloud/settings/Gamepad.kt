@@ -391,7 +391,7 @@ object SettingsGamepad {
 
     /** A button row's control: it waits for a controller button and shows the button's name. */
     fun padKeyFields(current: String?): Map<String, Any?> {
-        val name = current ?: SettingsBinds.UNBOUND
+        val name = if (current.isNullOrEmpty()) SettingsBinds.UNBOUND else current
         return linkedMapOf(
             "kind" to "keybind",
             "capture" to "controller",
