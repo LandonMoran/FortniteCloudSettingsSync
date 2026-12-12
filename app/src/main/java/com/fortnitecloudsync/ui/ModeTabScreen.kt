@@ -40,14 +40,14 @@ internal fun ModeTab(state: AppState, actions: ShellActions) {
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = actions.search,
-            label = { Text("Search modes") },
+            label = { Text("Search game modes by name") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { actions.searchLive() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .semantics { contentDescription = "Search modes" }
+                .semantics { contentDescription = "Search game modes by name" }
         )
         if (state.searchQuery.isNotBlank()) {
             // A button, not only the keyboard, so TalkBack can find it.
@@ -58,9 +58,13 @@ internal fun ModeTab(state: AppState, actions: ShellActions) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .heightIn(min = 48.dp)
-                    .semantics { contentDescription = "Search live for ${state.searchQuery}" }
+                    .semantics {
+                        contentDescription = "Search all modes for ${state.searchQuery}"
+                    }
             ) {
-                Text(if (state.searchBusy) "Searching live" else "Search live")
+                Text(
+                    if (state.searchBusy) "Searching for more modes" else "Search for more modes"
+                )
             }
         }
         Notice(state.notice)
@@ -68,7 +72,7 @@ internal fun ModeTab(state: AppState, actions: ShellActions) {
         if (state.searchQuery.isNotBlank()) {
             if (state.searchBusy) {
                 Text(
-                    "Looking for more matches.",
+                    "Reading more mode matches.",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
@@ -90,7 +94,8 @@ internal fun ModeTab(state: AppState, actions: ShellActions) {
                 if (shown.isEmpty() && !state.searchBusy) {
                     item {
                         Text(
-                            "No mode matches \"${state.searchQuery}\".",
+                            "No game mode matches \"${state.searchQuery}\". " +
+                                "Try a shorter name.",
                             modifier = Modifier.padding(vertical = 24.dp)
                         )
                     }
@@ -102,7 +107,9 @@ internal fun ModeTab(state: AppState, actions: ShellActions) {
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
                             .clickable { actions.switchResult(result) }
-                            .semantics { contentDescription = "$line. Switch to this mode" },
+                            .semantics {
+                                contentDescription = "$line. Choose this mode to switch to it."
+                            },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
@@ -124,7 +131,7 @@ internal fun ModeTab(state: AppState, actions: ShellActions) {
         ) {
             item {
                 Text(
-                    "Pick a mode. Then pick a team size.",
+                    "Choose a game mode from Epic, then choose a team size.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -135,14 +142,16 @@ internal fun ModeTab(state: AppState, actions: ShellActions) {
                         .fillMaxWidth()
                         .heightIn(min = 64.dp)
                         .clickable { actions.chooseMode(mode.key) }
-                        .semantics { contentDescription = mode.spoken + " Pick this mode." },
+                        .semantics {
+                            contentDescription = mode.spoken + " Choose this mode."
+                        },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(mode.name, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Teams: " + mode.teams.joinToString(", ") { it.key },
+                            "Team sizes: " + mode.teams.joinToString(", ") { it.key },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -181,7 +190,9 @@ internal fun TeamSizeDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .semantics { contentDescription = team.spoken + ", pick this team size" }
+                            .semantics {
+                                contentDescription = team.spoken + ". Choose this team size."
+                            }
                     ) {
                         Text(team.spoken.replaceFirstChar { it.uppercase() }, fontSize = 18.sp)
                     }
@@ -189,7 +200,12 @@ internal fun TeamSizeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.semantics {
+                    contentDescription = "Keep my current mode. Nothing changes."
+                }
+            ) { Text("Keep my current mode") }
         }
     )
 }
