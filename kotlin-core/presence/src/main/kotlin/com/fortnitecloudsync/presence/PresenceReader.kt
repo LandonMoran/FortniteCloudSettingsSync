@@ -10,15 +10,28 @@ enum class PresenceSource {
  * The result of one presence read. [playersLeft] is null when no number could be
  * read; [note] is a short English reason for the log, never spoken and never
  * shown as a number.
+ *
+ * [record] is kept whole, so the countdown can read the playlist and the zone from
+ * the same answer as the number.
  */
 data class PresenceReading(
     val accountId: String,
     val playersLeft: Int?,
     val source: PresenceSource,
-    val note: String = ""
+    val note: String = "",
+    /** The whole record, so the countdown can read the playlist and the zone. */
+    val record: PresenceRecord? = null
 ) {
     /** The one sentence for the screen, or null when there is no number. */
     val spoken: String? get() = PlayersLeftSpeech.line(playersLeft)
+
+    val playlist: String? get() = record?.playlist
+
+    val richPresence: String? get() = record?.richPresence
+
+    val inMatch: Boolean get() = record?.inMatch == true
+
+    val mode: MatchMode get() = MatchModes.fromPlaylist(playlist)
 
     companion object {
         fun unavailable(accountId: String, note: String) =
@@ -65,7 +78,8 @@ class PresenceReader(
                     !record.namespaceMatched -> "the record has no Fortnite namespace"
                     record.playersLeft == null -> "the record has no players-left prop"
                     else -> ""
-                }
+                },
+                record = record
             )
         } catch (e: PresenceException) {
             PresenceReading.unavailable(accountId, e.spoken)
