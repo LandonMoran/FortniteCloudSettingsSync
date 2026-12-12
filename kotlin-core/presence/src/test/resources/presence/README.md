@@ -10,7 +10,7 @@ They hold two things:
   name, the header order, the field order or the `+` in the scope fails a test.
 * `*_reply.json` — recorded reply shapes, replayed by a fake transport. The
   values are fake. The shapes come from the live calls documented in
-  `README.md` of the module:
+  the `README.md` of the module:
   * `exchange_reply.json` — the exchange code reply;
   * `token_reply.json` — the token reply, with the `scope` that includes
     `presence`. This is the proof of the missing scope;
