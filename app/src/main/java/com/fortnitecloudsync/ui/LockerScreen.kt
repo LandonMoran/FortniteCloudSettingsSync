@@ -97,7 +97,11 @@ private fun LockerRoot(state: LockerUiState, actions: LockerActions) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (state.busy) "Reading your locker." else "Your locker",
+                    if (state.busy) {
+                        "Your locker. Reading the slots now."
+                    } else {
+                        "Your locker. Items come from your Epic account."
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -106,18 +110,18 @@ private fun LockerRoot(state: LockerUiState, actions: LockerActions) {
                     enabled = !state.busy,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Refresh your locker" }
+                        .semantics { contentDescription = "Refresh your locker and its slots" }
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Refresh")
+                    Text("Refresh locker")
                 }
             }
         }
         item { LockerNotice(state.notice) }
         item {
             Text(
-                "Names are the game's file names, said as words.",
+                "Item names come from the game and are read as words.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -130,7 +134,9 @@ private fun LockerRoot(state: LockerUiState, actions: LockerActions) {
                     .fillMaxWidth()
                     .heightIn(min = 64.dp)
                     .clickable { actions.openSlot(slot.key) }
-                    .semantics { contentDescription = "$line. Open ${slot.label}." },
+                    .semantics {
+                        contentDescription = "$line. Choose to open every ${slot.label} item you own."
+                    },
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
@@ -166,8 +172,8 @@ private fun LockerRoot(state: LockerUiState, actions: LockerActions) {
                         onClick = { actions.usePreset(preset.index) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Use this preset. ${preset.name}" }
-                    ) { Text("Use this preset") }
+                            .semantics { contentDescription = "Equip the saved preset ${preset.name}" }
+                    ) { Text("Equip this preset") }
                 }
             }
         }
@@ -184,29 +190,35 @@ private fun SlotScreen(state: LockerUiState, actions: LockerActions) {
         item {
             TextButton(
                 onClick = actions.closeSlot,
-                modifier = Modifier.semantics { contentDescription = "Back to all slots" }
-            ) { Text("Back to all slots") }
+                modifier = Modifier
+                    .semantics { contentDescription = "Back to all locker slots" }
+            ) { Text("Back to all locker slots") }
         }
         item {
             Text(
-                state.openLabel,
+                "${state.openLabel} slot",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.semantics { heading() }
             )
         }
         item {
+            val equippedLine = if (state.openEquipped.equals("nothing equipped", ignoreCase = true)) {
+                "Nothing is equipped in this slot."
+            } else {
+                "Equipped: ${state.openEquipped}"
+            }
             Text(
-                "Currently: ${state.openEquipped}",
+                equippedLine,
                 style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.semantics { contentDescription = "Currently: ${state.openEquipped}" }
+                modifier = Modifier.semantics { contentDescription = equippedLine }
             )
         }
 
         if (state.rows.isNotEmpty()) {
             item {
                 Text(
-                    "Pick a row, then pick an item for it.",
+                    "Choose a row, then choose the item for that row.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -232,17 +244,22 @@ private fun SlotScreen(state: LockerUiState, actions: LockerActions) {
             OutlinedTextField(
                 value = state.query,
                 onValueChange = actions.query,
-                label = { Text("Search what you own") },
+                label = { Text("Search your items") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .semantics { contentDescription = "Search what you own" }
+                    .semantics { contentDescription = "Search your items by name" }
             )
         }
         item { LockerNotice(state.notice) }
 
         if (state.itemsBusy) {
-            item { Text("Reading what you own. This can take a moment.", style = MaterialTheme.typography.bodyMedium) }
+            item {
+                Text(
+                    "Reading your items. This can take a moment.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
         if (state.archivedCount > 0) {
             item {
@@ -252,7 +269,7 @@ private fun SlotScreen(state: LockerUiState, actions: LockerActions) {
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
                         .semantics {
-                            contentDescription = "Unarchive all ${state.archivedCount} archived items"
+                            contentDescription = "Unarchive all ${state.archivedCount} archived items in one step"
                         }
                 ) { Text("Unarchive all ${state.archivedCount} archived items") }
             }
@@ -260,7 +277,7 @@ private fun SlotScreen(state: LockerUiState, actions: LockerActions) {
         if (!state.itemsBusy && state.items.isEmpty() && state.query.isNotBlank()) {
             item {
                 Text(
-                    "Nothing you own matches \"${state.query}\".",
+                    "No item you own matches \"${state.query}\". Try another word.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -293,23 +310,23 @@ private fun ItemRow(item: LockerItemLine, actions: LockerActions) {
                     onClick = { actions.equip(item.templateId) },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Equip ${item.name}" }
-                ) { Text("Equip") }
+                        .semantics { contentDescription = "Equip ${item.name} now" }
+                ) { Text("Equip item") }
                 if (item.hasStyles) {
                     OutlinedButton(
                         onClick = { actions.openStyles(item.templateId) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Styles for ${item.name}" }
-                    ) { Text("Styles") }
+                            .semantics { contentDescription = "Change the style of ${item.name}" }
+                    ) { Text("Change style") }
                 }
                 if (item.archived) {
                     OutlinedButton(
                         onClick = { actions.unarchive(item.templateId) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Unarchive ${item.name}" }
-                    ) { Text("Unarchive") }
+                            .semantics { contentDescription = "Unarchive ${item.name} now" }
+                    ) { Text("Unarchive item") }
                 }
             }
         }
@@ -327,12 +344,13 @@ private fun StyleSection(state: LockerUiState, actions: LockerActions) {
         item {
             TextButton(
                 onClick = actions.closeStyles,
-                modifier = Modifier.semantics { contentDescription = "Back to the item list" }
+                modifier = Modifier
+                    .semantics { contentDescription = "Back to the item list for ${state.openLabel}" }
             ) { Text("Back to the item list") }
         }
         item {
             Text(
-                "Styles for ${state.stylesForName}",
+                "Styles for ${state.stylesForName}. Choose one style.",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.semantics {
@@ -342,7 +360,7 @@ private fun StyleSection(state: LockerUiState, actions: LockerActions) {
             )
         }
         items(state.styles, key = { it.channel + "|" + it.tag }) { style ->
-            val label = "${style.channel}: ${style.tag}" + if (style.selected) ", on" else ""
+            val label = "${style.channel}: ${style.tag}" + if (style.selected) ", on" else ", off"
             val modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
