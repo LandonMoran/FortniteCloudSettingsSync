@@ -13,52 +13,85 @@ class PresenceRestTest {
 
     @Test
     fun theReadIsTheRecordedShape() {
-        val transport = ReplayTransport(PartyResponse(200, Fixtures.text("presence_record.json")))
-        rest(transport).read("eos-presence-token", ACCOUNT)
+        val transport = ReplayTransport(PartyResponse(200, Fixtures.text("presence_now.json")))
+        rest(transport).read(PRESENCE_TOKEN, ACCOUNT)
 
         assertEquals(Fixtures.text("rest_request.txt"), Fixtures.dump(transport.only()))
     }
 
     @Test
-    fun theRecordedAnswerGivesSevenPlayers() {
-        val transport = ReplayTransport(PartyResponse(200, Fixtures.text("presence_record.json")))
-        val answer = rest(transport).read("eos-presence-token", ACCOUNT)
-
-        assertTrue(answer.isUsable)
-        assertEquals(1, answer.records.size)
-        assertEquals(ACCOUNT, answer.records.first().accountId)
-        assertEquals(7, answer.records.first().playersLeft)
-        assertEquals(true, answer.records.first().namespaceMatched)
+    fun theUrlAsksForBothCircles() {
+        assertEquals(
+            "https://presence-public-service-prod.ol.epicgames.com" +
+                "/presence/api/v1/_/$ACCOUNT/presence?circle=self&circle=friends",
+            PresenceRest(ReplayTransport(PartyResponse(200, "[]"))).url(ACCOUNT)
+        )
     }
 
     @Test
-    fun aNotFoundAnswerIsNotUsableAndHoldsNoNumber() {
+    fun theProvenAnswerGivesFortyNinePlayers() {
+        val transport = ReplayTransport(PartyResponse(200, Fixtures.text("presence_now.json")))
+        val answer = rest(transport).read(PRESENCE_TOKEN, ACCOUNT)
+
+        assertTrue(answer.isUsable)
+        assertEquals(ACCOUNT, answer.record?.accountId)
+        assertEquals(49, answer.record?.playersLeft)
+        assertEquals("AthenaGameWithPlayers", answer.record?.richPresence)
+        assertEquals(true, answer.record?.namespaceMatched)
+    }
+
+    @Test
+    fun aFriendsNumberIsNeverRead() {
+        // The fixture's friends circle says 12. The self circle says 49.
+        val body = Fixtures.text("presence_now.json")
+        val record = rest(ReplayTransport(PartyResponse(200, body))).selfRecord(body, ACCOUNT)
+
+        assertEquals(49, record?.playersLeft)
+    }
+
+    @Test
+    fun aNotFoundAnswerIsNotUsable() {
         val transport = ReplayTransport(PartyResponse(404, Fixtures.text("presence_not_found.json")))
-        val answer = rest(transport).read("eos-presence-token", ACCOUNT)
+        val answer = rest(transport).read(PRESENCE_TOKEN, ACCOUNT)
 
         assertFalse(answer.isUsable)
         assertEquals(404, answer.status)
-        assertTrue(answer.records.isEmpty())
+        assertNull(answer.record)
     }
 
     @Test
-    fun aRecordWithoutThePropHasNoNumber() {
-        val body = Fixtures.text("presence_record.json").replace("\"Event_PlayersAlive\":\"s7\",", "")
-        val transport = ReplayTransport(PartyResponse(200, body))
-        val answer = rest(transport).read("eos-presence-token", ACCOUNT)
+    fun aLobbyRecordHasNoNumber() {
+        val body = Fixtures.text("presence_now.json")
+            .replace("\"Event_PlayersAlive\":\"s49\",", "")
+            .replace("sAthenaGameWithPlayers", "sAthenaLobby")
+            .replace("\"IsInZone\":\"btrue\"", "\"IsInZone\":\"bfalse\"")
+        val record = rest(ReplayTransport(PartyResponse(200, body))).selfRecord(body, ACCOUNT)
 
-        assertTrue(answer.isUsable)
-        assertNull(answer.records.first().playersLeft)
+        assertEquals("AthenaLobby", record?.richPresence)
+        assertNull(record?.playersLeft)
     }
 
     @Test
-    fun aRecordForAnotherGameHasNoFortniteNamespace() {
-        val body = Fixtures.text("presence_record.json")
-            .replace(DEPLOYMENT, "a1b2c3d4e5f64789a0b1c2d3e4f56789")
-        val transport = ReplayTransport(PartyResponse(200, body))
-        val answer = rest(transport).read("eos-presence-token", ACCOUNT)
+    fun anotherGameHasNoFortniteNamespace() {
+        val body = Fixtures.text("presence_now.json").replace(DEPLOYMENT, "a1b2c3d4e5f64789a0b1c2d3e4f56789")
+        val record = rest(ReplayTransport(PartyResponse(200, body))).selfRecord(body, ACCOUNT)
 
-        assertEquals(false, answer.records.first().namespaceMatched)
-        assertNull(answer.records.first().playersLeft)
+        assertEquals(false, record?.namespaceMatched)
+        assertNull(record?.playersLeft)
+    }
+
+    @Test
+    fun anAnswerWithNoCircleFieldStillGivesTheFirstPresence() {
+        val body = """[{"presences":[{"accountId":"$ACCOUNT","perNs":[""" +
+            """{"ns":"$DEPLOYMENT","props":{"Event_PlayersAlive":"i7"}}]}]}]"""
+        val record = rest(ReplayTransport(PartyResponse(200, body))).selfRecord(body, ACCOUNT)
+
+        assertEquals(7, record?.playersLeft)
+    }
+
+    @Test
+    fun anEmptyAnswerHasNoRecord() {
+        val record = rest(ReplayTransport(PartyResponse(200, "[]"))).selfRecord("[]", ACCOUNT)
+        assertNull(record)
     }
 }
