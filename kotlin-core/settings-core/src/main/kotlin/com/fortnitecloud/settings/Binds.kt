@@ -228,7 +228,9 @@ object SettingsBinds {
                 // in place, as the Python module does.
                 @Suppress("UNCHECKED_CAST")
                 val list = items?.items as? MutableList<Any?>
-                if (list != null && list.isNotEmpty()) out[pyStr(sub)] = list
+                // An existing but empty list stays in the map, as it does in Python: the turn
+                // rows add their entry to it.
+                if (list != null) out[pyStr(sub)] = list
             }
         }
         return out
@@ -317,7 +319,11 @@ object SettingsBinds {
         return SettingsCatalog.splitWords(group)
     }
 
-    fun keyLabel(name: String?): String = KEY_LABELS[name ?: UNBOUND] ?: (name ?: "")
+    /** Python's `KEY_LABELS.get(name or UNBOUND, name or '')`: an empty name means not bound. */
+    fun keyLabel(name: String?): String {
+        val chosen = if (name.isNullOrEmpty()) UNBOUND else name
+        return KEY_LABELS[chosen] ?: chosen
+    }
 
     /**
      * A key row's control: a button that waits for a key or mouse button and shows the key's name.
@@ -326,7 +332,8 @@ object SettingsBinds {
     fun keyFields(current: String?): Map<String, Any?> = linkedMapOf(
         "kind" to "keybind",
         "capture" to "key",
-        "value" to (current ?: UNBOUND),
+        // Python's `current or UNBOUND`: an empty key name counts as no key.
+        "value" to (if (current.isNullOrEmpty()) UNBOUND else current),
         "display" to keyLabel(current),
     )
 
