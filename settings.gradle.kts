@@ -34,6 +34,7 @@ include(
     ":locker",
     ":shop",
     ":progress",
+    ":presence",
 )
 project(":settings-core").projectDir = file("kotlin-core/settings-core")
 project(":epic-auth").projectDir = file("kotlin-core/epic-auth")
@@ -44,3 +45,4 @@ project(":discovery").projectDir = file("kotlin-core/discovery")
 project(":locker").projectDir = file("kotlin-core/locker")
 project(":shop").projectDir = file("kotlin-core/shop")
 project(":progress").projectDir = file("kotlin-core/progress")
+project(":presence").projectDir = file("kotlin-core/presence")
