@@ -61,11 +61,11 @@ class ModeSwitchTest {
         assertTrue(ModeCatalog.modes.size >= 4)
         val blitz = ModeCatalog.byKey("blitz")!!
         assertEquals(
-            "Blitz Royale. Teams: solo, 1 player, duo, 2 players, squad, 4 players.",
+            "Blitz Royale. Team sizes: solo, 1 player, duo, 2 players, squad, 4 players.",
             blitz.spoken
         )
         assertEquals("playlist_forbiddenfruitnobuildbrsquad", blitz.codeFor(TeamSize.SQUAD))
-        assertEquals("Reload. Teams: solo, 1 player.", ModeCatalog.byKey("reload")!!.spoken)
+        assertEquals("Reload. Team sizes: solo, 1 player.", ModeCatalog.byKey("reload")!!.spoken)
     }
 
     @Test
@@ -74,7 +74,8 @@ class ModeSwitchTest {
         val result = ModeSwitch({ TOKEN }, transport).launch("blitz", "duo")
         assertFalse(result.ok)
         assertEquals(
-            "Blitz Royale offers teams up to 1, and duo needs 2. Nothing was sent.",
+            "Blitz Royale allows at most 1 on a team. Duo needs 2 players. " +
+                "Nothing was sent.",
             result.spoken
         )
         assertEquals(1, transport.requests.size)
@@ -124,7 +125,10 @@ class ModeSwitchTest {
         val transport = FakeTransport()
         val result = ModeSwitch({ null }, transport).launch("br", "solo")
         assertFalse(result.ok)
-        assertEquals("Sign in first. Nothing was sent.", result.spoken)
+        assertEquals(
+            "Not signed in to Epic. Sign in to Epic, then try the switch again. Nothing was sent.",
+            result.spoken
+        )
         assertTrue(transport.requests.isEmpty())
     }
 

@@ -56,7 +56,7 @@ class StatusLineTest {
             selfAccountId = ME,
             usual = UsualMode("zero-build", "solo", false)
         )
-        assertEquals("Zero Build, solo, no fill. Party of one, you are the leader.", line)
+        assertEquals("Zero Build, solo, no fill. Party of one. You are the leader.", line)
     }
 
     @Test
@@ -73,7 +73,7 @@ class StatusLineTest {
             )
         )
         val line = PartyStatusLine.text(state, ME, UsualMode())
-        assertEquals("Zero Build, duo, fill on. Party of two, you are not the leader.", line)
+        assertEquals("Zero Build, duo, fill on. Party of two. You are not the leader.", line)
     }
 
     @Test
@@ -90,7 +90,7 @@ class StatusLineTest {
         )
         val line = PartyStatusLine.text(state, ME, UsualMode())
         assertTrue(line.startsWith("Zero Build, squad, no fill."))
-        assertTrue(line.contains("Party of four, you are the leader."))
+        assertTrue(line.contains("Party of four. You are the leader."))
     }
 
     @Test
