@@ -62,31 +62,44 @@ class EpicGamesAuth(
         }
 
         if (response.status == 200) {
+            // Python reads `response.json()` outside its try, so a 200 whose body is not a JSON
+            // object stops the call: a decode error, or `<type> object has no attribute 'get'`.
             val result = try {
-                JsonValue.parse(response.text) as? Map<*, *>
-            } catch (_: CloudRequestException) {
+                JsonValue.parse(response.text)
+            } catch (exc: CloudRequestException) {
+                throw PythonFailure(exc.message ?: "Expecting value: line 1 column 1 (char 0)")
+            }
+            val map = result as? Map<*, *> ?: throw PythonFailure(
+                "'${PyCompat.jsonTypeName(result)}' object has no attribute 'get'",
+            )
+            val rawAccess = if (map.containsKey("access_token")) map["access_token"] else null
+            val rawAccount = if (map.containsKey("account_id")) map["account_id"] else null
+            accessToken = rawAccess?.let { JsonValue.pyText(it) }
+            accountId = rawAccount?.let { JsonValue.pyText(it) }
+            refreshToken = if (map.containsKey("refresh_token")) {
+                map["refresh_token"]?.let { JsonValue.pyText(it) }
+            } else {
                 null
             }
-            if (result != null) {
-                accessToken = JsonValue.stringOrNull(result["access_token"])
-                    ?: result["access_token"]?.let { JsonValue.pyText(it) }
-                accountId = JsonValue.stringOrNull(result["account_id"])
-                    ?: result["account_id"]?.let { JsonValue.pyText(it) }
-                refreshToken = JsonValue.stringOrNull(result["refresh_token"])
-                    ?: result["refresh_token"]?.let { JsonValue.pyText(it) }
 
-                if (!accessToken.isNullOrEmpty() && !accountId.isNullOrEmpty()) {
-                    return true to "Authentication successful! Account ID: $accountId"
-                }
+            // `if self.access_token and self.account_id:`: Python tests the value, not its text.
+            if (PyCompat.isTruthy(rawAccess) && PyCompat.isTruthy(rawAccount)) {
+                return true to "Authentication successful! Account ID: $accountId"
             }
             return false to "Authentication failed: Missing token or account ID"
         }
 
+        // Python's `error_data.get("errorMessage", "Unknown error")` only uses the default
+        // when the key is missing, so a null message reads `None`, and the code is only added
+        // when it is truthy.
         val errorMessage = try {
             val data = JsonValue.parse(response.text) as? Map<*, *>
-            var message = JsonValue.pyText(data?.get("errorMessage") ?: "Unknown error")
-            val code = JsonValue.pyText(data?.get("errorCode") ?: "")
-            if (code.isNotEmpty()) message = "$message [$code]"
+                ?: throw PythonFailure("not an object")
+            var message = JsonValue.pyText(
+                if (data.containsKey("errorMessage")) data["errorMessage"] else "Unknown error",
+            )
+            val code = if (data.containsKey("errorCode")) data["errorCode"] else ""
+            if (PyCompat.isTruthy(code)) message = "$message [${JsonValue.pyText(code)}]"
             message
         } catch (_: Exception) {
             response.text

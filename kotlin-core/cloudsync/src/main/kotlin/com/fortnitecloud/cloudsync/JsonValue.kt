@@ -14,11 +14,33 @@ internal object JsonValue {
      */
     fun parse(text: String): Any? {
         val element = try {
+            if (text.isBlank()) throw IllegalStateException("empty")
             JsonParser.parseString(text)
         } catch (exc: Exception) {
-            throw CloudRequestException("JSON decode error: ${exc.message}")
+            // `requests` raises its own JSONDecodeError, which the Python module catches as a
+            // RequestException and turns into "Failed to ...: <message>". An empty body (a
+            // 204, or a page that is not JSON) gets Python's own sentence and position.
+            val python = pythonDecodeError(text)
+            throw CloudRequestException(
+                python ?: "JSON decode error: ${exc.message}",
+            )
         }
         return convert(element)
+    }
+
+    /**
+     * Python's `json.JSONDecodeError` text when the body does not start with a value at all:
+     * an empty answer, or a page (an error page starts with `<`). Null when the body starts
+     * like JSON and the break is somewhere inside it.
+     */
+    private fun pythonDecodeError(text: String): String? {
+        var index = 0
+        while (index < text.length && text[index].isWhitespace()) index++
+        if (index < text.length && text[index] in "{[\"-0123456789tfn") return null
+        val before = text.substring(0, index)
+        val line = before.count { it == '\n' } + 1
+        val column = index - before.lastIndexOf('\n')
+        return "Expecting value: line $line column $column (char $index)"
     }
 
     fun convert(element: JsonElement?): Any? = when {
@@ -63,12 +85,18 @@ internal object JsonValue {
  * Python's `json.loads` keeps `1` and `1.0` apart, and `json.dumps` writes `1.0` back with the
  * `.0`, so the port must not turn the text into a `Double` on the way through.
  */
-internal class PyNumber(private val text: String) : Number() {
-    override fun toByte(): Byte = text.toDouble().toInt().toByte()
-    override fun toDouble(): Double = text.toDouble()
-    override fun toFloat(): Float = text.toFloat()
-    override fun toInt(): Int = text.toDouble().toInt()
-    override fun toLong(): Long = text.toDouble().toLong()
-    override fun toShort(): Short = text.toDouble().toInt().toShort()
+internal class PyNumber(private val raw: String) : Number() {
+    /** True when Python's `json.loads` makes this a `float`, not an `int`. */
+    val isFloat: Boolean = raw.any { it == '.' || it == 'e' || it == 'E' }
+
+    /** What Python writes back: `5e2` becomes `500.0`, a plain integer stays as it is. */
+    private val text: String = if (isFloat) PyCompat.pythonFloatText(raw) else raw
+
+    override fun toByte(): Byte = raw.toDouble().toInt().toByte()
+    override fun toDouble(): Double = raw.toDouble()
+    override fun toFloat(): Float = raw.toFloat()
+    override fun toInt(): Int = raw.toDouble().toInt()
+    override fun toLong(): Long = raw.toDouble().toLong()
+    override fun toShort(): Short = raw.toDouble().toInt().toShort()
     override fun toString(): String = text
 }

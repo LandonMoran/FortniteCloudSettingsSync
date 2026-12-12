@@ -97,6 +97,17 @@ internal object PyCompat {
         }
     }
 
+    /** Python truthiness, for the module's own `if value:` tests. */
+    fun isTruthy(value: Any?): Boolean = when (value) {
+        null -> false
+        is Boolean -> value
+        is Number -> value.toDouble() != 0.0
+        is String -> value.isNotEmpty()
+        is Collection<*> -> value.isNotEmpty()
+        is Map<*, *> -> value.isNotEmpty()
+        else -> true
+    }
+
     /** Python `type(value).__name__` for a parsed JSON value. */
     fun jsonTypeName(value: Any?): String = when (value) {
         null -> "NoneType"
@@ -104,8 +115,83 @@ internal object PyCompat {
         is Map<*, *> -> "dict"
         is List<*> -> "list"
         is String -> "str"
+        // A number from the response is `int` or `float` by the text the server sent, not by
+        // the Kotlin class: Python keeps `5` and `5.0` apart.
+        is PyNumber -> if (value.isFloat) "float" else "int"
         is Number -> if (value is Float || value is Double) "float" else "int"
         else -> value.javaClass.simpleName
+    }
+
+    /**
+     * `repr(float(json.loads(text)))`: what Python writes back for a number with a `.` or an
+     * exponent. Python keeps such a number as a float and writes its shortest form, so `5e2`
+     * comes back as `500.0` and `1e-7` as `1e-07`.
+     */
+    fun pythonFloatText(raw: String): String {
+        val value = raw.trim().toDoubleOrNull() ?: return raw
+        if (value.isNaN()) return "NaN"
+        if (value == Double.POSITIVE_INFINITY) return "Infinity"
+        if (value == Double.NEGATIVE_INFINITY) return "-Infinity"
+        val negative = raw.trimStart().startsWith("-")
+        if (value == 0.0) return if (negative) "-0.0" else "0.0"
+
+        var mantissa = Math.abs(value).toString()
+        var exponent = 0
+        val marker = mantissa.indexOf('E')
+        if (marker >= 0) {
+            exponent = mantissa.substring(marker + 1).toInt()
+            mantissa = mantissa.substring(0, marker)
+        }
+        val point = mantissa.indexOf('.').let { if (it < 0) mantissa.length else it }
+        var digits = mantissa.replace(".", "")
+        var exp10 = point - 1 + exponent
+        while (digits.length > 1 && digits[0] == '0') {
+            digits = digits.substring(1)
+            exp10 -= 1
+        }
+        digits = digits.trimEnd('0').ifEmpty { "0" }
+        // Java 17 writes `1e23` as `9.999999999999999E22`. Rounding that up gives the shorter
+        // digits Python writes, and the rounded value is the same double.
+        val shortened = shortenByRoundingUp(digits, exp10, Math.abs(value))
+        digits = shortened.first
+        exp10 = shortened.second
+
+        val body = if (exp10 < -4 || exp10 >= 16) scientific(digits, exp10) else fixed(digits, exp10)
+        return if (negative) "-$body" else body
+    }
+
+    /** The rounded-up digits when they are shorter and still the same value, else the input. */
+    private fun shortenByRoundingUp(digits: String, exp10: Int, value: Double): Pair<String, Int> {
+        if (digits.all { it == '9' }.not()) return digits to exp10
+        val rounded = (digits.toBigInteger() + java.math.BigInteger.ONE).toString()
+        // Rounding changes how many digits there are, so the exponent moves with it.
+        val newExp = exp10 + (rounded.length - digits.length)
+        var newDigits = rounded
+        while (newDigits.length > 1 && newDigits.endsWith("0")) {
+            newDigits = newDigits.dropLast(1)
+        }
+        if (newDigits.length >= digits.length) return digits to exp10
+        val mantissa = if (newDigits.length > 1) newDigits[0] + "." + newDigits.substring(1)
+        else newDigits
+        val rebuilt = (mantissa + "e" + newExp).toDouble()
+        return if (rebuilt == value) newDigits to newExp else digits to exp10
+    }
+
+    private fun fixed(digits: String, exp10: Int): String = if (exp10 >= 0) {
+        val whole = if (digits.length > exp10 + 1) digits.substring(0, exp10 + 1)
+        else digits + "0".repeat(exp10 + 1 - digits.length)
+        val fraction = if (digits.length > exp10 + 1) digits.substring(exp10 + 1) else ""
+        whole + "." + fraction.ifEmpty { "0" }
+    } else {
+        "0." + "0".repeat(-exp10 - 1) + digits
+    }
+
+    private fun scientific(digits: String, exp10: Int): String {
+        val mantissa = if (digits.length > 1) digits[0] + "." + digits.substring(1) else digits
+        val sign = if (exp10 < 0) "-" else "+"
+        val size = Math.abs(exp10)
+        val exponent = if (size < 10) "0$size" else size.toString()
+        return mantissa + "e" + sign + exponent
     }
 
     private fun writeJson(out: StringBuilder, value: Any?) {
