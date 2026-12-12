@@ -1,1 +1,1 @@
-{"scope":"basic_profile friends_list offline_access presence","token_type":"bearer","access_token":"eos-presence-token","refresh_token":"eos-refresh-token","account_id":"0123456789abcdef0123456789abcdef","expires_in":7200}
+{"access_token":"eg1~presence-token","account_id":"0123456789abcdef0123456789abcdef","expires_in":7200,"scope":"basic_profile"}
