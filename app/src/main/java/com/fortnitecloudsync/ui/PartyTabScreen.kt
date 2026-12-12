@@ -117,10 +117,13 @@ internal fun PartyTab(state: AppState, actions: ShellActions) {
         item {
             Text("Who can join your party", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                state.joinability?.spoken?.let { "Who can join: $it" }
-                    ?: "Who can join: not known yet.",
+                state.joinability?.spoken ?: "Who can join: not known yet.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics {
+                    contentDescription = state.joinability?.spoken
+                        ?: "Who can join: not known yet."
+                }
             )
         }
         item {
@@ -130,14 +133,14 @@ internal fun PartyTab(state: AppState, actions: ShellActions) {
                 ChoiceButton(
                     text = "Open",
                     selected = open,
-                    spoken = "Who can join, Open. Anyone can join your party" +
+                    spoken = "Let anyone join your party" +
                         if (open) ", selected" else "",
                     onClick = { actions.joinability(true) }
                 )
                 ChoiceButton(
                     text = "Invite only",
                     selected = inviteOnly,
-                    spoken = "Who can join, Invite only. Only people you invite can join" +
+                    spoken = "Let only people you invite join your party" +
                         if (inviteOnly) ", selected" else "",
                     onClick = { actions.joinability(false) }
                 )
