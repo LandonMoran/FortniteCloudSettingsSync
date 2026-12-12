@@ -8,6 +8,7 @@ import java.io.File
 // Fake ids and a fake token. Nothing in the fixtures is a real account or a real
 // session: the recorded shapes were copied, the values were replaced.
 const val EG1 = "eg1~session-token"
+const val PRESENCE_TOKEN = "eg1~presence-token"
 const val ACCOUNT = "0123456789abcdef0123456789abcdef"
 const val OTHER_ACCOUNT = "fedcba9876543210fedcba9876543210"
 const val DEPLOYMENT = EpicPresence.FORTNITE_DEPLOYMENT_ID
