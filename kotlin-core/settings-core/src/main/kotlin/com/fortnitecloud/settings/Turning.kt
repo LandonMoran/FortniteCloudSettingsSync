@@ -85,7 +85,7 @@ object SettingsTurning {
         val spec = direction(row)
         val found = items(save, spec.axis, spec.sign)
         return if (found.isEmpty()) SettingsBinds.UNBOUND
-        else pyStr(SettingsBinds.field(fieldOf(found[0].second, slot).value, "KeyName").value)
+        else pyStr(fieldOf(found[0].second, slot).value)
     }
 
     /** The key property of an item's bind slot: `_key_prop` in the binds module. */
