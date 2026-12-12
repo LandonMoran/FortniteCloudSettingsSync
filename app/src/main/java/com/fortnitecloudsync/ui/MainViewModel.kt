@@ -12,6 +12,7 @@ import com.fortnitecloudsync.data.AppBackend
 import com.fortnitecloudsync.data.AppSettings
 import com.fortnitecloudsync.data.AppSettingsStore
 import com.fortnitecloudsync.data.AuthRepository
+import com.fortnitecloudsync.data.CloudSentences
 import com.fortnitecloudsync.data.CloudStorageRepository
 import com.fortnitecloudsync.data.DownloadSaver
 import com.fortnitecloudsync.data.InvitePermission
@@ -27,6 +28,7 @@ import com.fortnitecloudsync.data.SharedPreferencesAppSettingsStore
 import com.fortnitecloudsync.data.Session
 import com.fortnitecloudsync.data.ShellState
 import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.SignInGate
 import com.fortnitecloudsync.data.StatusCache
 import com.fortnitecloudsync.data.TeamSize
 import com.fortnitecloudsync.data.UsualMode
@@ -212,16 +214,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             appVersion = appVersion(app),
             appSettings = settings
         )
-        log("Ready. Please login with your Epic Games account.")
-        log("Note: Uploading files will automatically replace any existing files with the same name.")
-        log("Note: UUID-named files and some platform files (e.g. Switch) are restricted and filtered out by default.")
+        log(CloudSentences.READY)
+        log(CloudSentences.NOTE_REPLACE)
+        log(CloudSentences.NOTE_FILTERED)
 
-        // No browser, no code: if a refresh token is saved, renew silently. The
-        // renewal is a network call, so it runs off the main thread.
+        // No browser, no code: if a refresh token is saved, renew silently and prove the
+        // session with Epic's verify call. The signed-in screens open only when both worked,
+        // as in Python, where the cloud buttons are enabled only after Epic proved the token.
+        // A first run has nothing saved, so it says nothing about a sign-in that ended.
         _state.value = _state.value.copy(isLoading = true)
         viewModelScope.launch {
-            val restored = withContext(Dispatchers.IO) { authRepository.restoreSession() }
-            if (restored) {
+            val hadSignIn = withContext(Dispatchers.IO) { Session.hasSignIn() }
+            val restored = hadSignIn &&
+                withContext(Dispatchers.IO) { authRepository.restoreSession() }
+            val proved = SignInGate.proved(
+                restored = restored,
+                verified = restored && withContext(Dispatchers.IO) { authRepository.verifyToken() }
+            )
+            if (proved) {
                 _state.value = _state.value.copy(
                     isAuthenticated = true,
                     accountLabel = accountLabel(),
@@ -232,12 +242,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 refreshPartyInternal()
             } else {
                 _state.value = _state.value.copy(isLoading = false)
-                Session.lastFailureSentence()?.let { sentence ->
-                    log(sentence)
-                    speak(sentence)
-                    // The sign-in screen shows this, so the sentence is not lost there.
-                    _state.value = _state.value.copy(signInError = sentence)
+                if (restored) {
+                    // A token came back but Epic did not confirm it. The saved tokens stay,
+                    // and the next launch tries again, but this one must not look signed in.
+                    log("Epic did not confirm your saved sign-in.")
                 }
+                SignInGate.failureSentence(hadSignIn, Session.lastFailureSentence())
+                    ?.let { sentence ->
+                        log(sentence)
+                        speak(sentence)
+                        // The sign-in screen shows this, so the sentence is not lost there.
+                        _state.value = _state.value.copy(signInError = sentence)
+                    }
             }
         }
     }
@@ -901,21 +917,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchWithLoading
             }
             if (code.isNullOrBlank()) {
-                log("❌ No authorization code found in input.")
-                log("Please paste the FULL URL, JSON response, or the code itself.")
+                log(CloudSentences.NO_CODE)
+                log(CloudSentences.NO_CODE_HINT)
                 return@launchWithLoading
             }
 
-            log("🔑 Authorization code extracted: ${code.take(6)}...${code.takeLast(4)} " +
-                "(${code.length} characters)")
-            log("🔄 Authenticating with Epic Games...")
+            log(CloudSentences.codeExtracted(code))
+            log(CloudSentences.AUTHENTICATING)
 
             // The exchange is one blocking call, and a coroutine timeout cannot stop a
             // blocked call. Give it its own thread and a hard limit, so the screen always
             // gets an answer instead of waiting on a request that never returns.
             val startedAt = System.currentTimeMillis()
             val exchange = withContext(Dispatchers.IO) { exchangeOnOwnThread(code) }
-            val seconds = "%.1f".format((System.currentTimeMillis() - startedAt) / 1000.0)
+            val seconds = String.format(Locale.US, "%.1f", (System.currentTimeMillis() - startedAt) / 1000.0)
 
             // The request writes each step to a file, so a request that stops says where.
             exchange.steps.forEach { step -> log("Epic step: $step") }
@@ -1043,15 +1058,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             log("Please authenticate first.")
             return
         }
-        log("🔄 Fetching cloud storage file list...")
+        log(CloudSentences.FETCHING)
         cloudRepository.listFiles(_state.value.filterRestricted)
             .onSuccess { (files, filteredCount) ->
-                val msg = if (filteredCount > 0) {
-                    "Found ${files.size} files in cloud storage (filtered $filteredCount restricted files)"
-                } else {
-                    "Found ${files.size} files in cloud storage"
-                }
-                log(msg)
+                log(CloudSentences.found(files.size, filteredCount))
                 _state.value = _state.value.copy(
                     cloudFiles = files,
                     cloudStatus = "Cloud sync: ${files.size} files, checked at " +
@@ -1059,13 +1069,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             .onFailure { e ->
-                log("Failed to list files: ${e.message}")
+                // Python logs the backend's own sentence, which starts this way.
+                log(e.message ?: "Failed to list cloud storage files")
             }
     }
 
     fun toggleFilter(enabled: Boolean) {
         _state.value = _state.value.copy(filterRestricted = enabled)
-        log("${if (enabled) "Hiding" else "Showing"} restricted files.")
+        log(CloudSentences.hideRestricted(enabled))
         refreshFiles()
     }
 
@@ -1074,48 +1085,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun downloadFile(context: Context, file: CloudFile) {
-        log("⬇️ Downloading ${file.uniqueFilename}...")
+        log(CloudSentences.downloading(file.uniqueFilename))
         launchWithLoading {
             cloudRepository.downloadFile(file.uniqueFilename)
                 .onSuccess { bytes ->
                     saveBytes(context, file.uniqueFilename, bytes)
                         .onSuccess { location ->
-                            log("Downloaded ${file.uniqueFilename} (${cloudRepository.formatSize(bytes.size.toLong())})")
-                            log("Saved to: $location")
+                            log(
+                                CloudSentences.downloaded(
+                                    file.uniqueFilename,
+                                    cloudRepository.formatSize(bytes.size.toLong()),
+                                    location
+                                )
+                            )
                         }
-                        .onFailure { e -> log("Failed to save file: ${e.message}") }
+                        .onFailure { e ->
+                            log(CloudSentences.saveFailed(e.message ?: "unknown error"))
+                        }
                 }
-                .onFailure { e -> log("Download failed: ${e.message}") }
+                .onFailure { e ->
+                    log(CloudSentences.downloadFailed(e.message ?: "unknown error"))
+                }
         }
     }
 
     fun downloadAllFiles(context: Context) {
         val files = _state.value.cloudFiles
         if (files.isEmpty()) {
-            log("No files available to download")
+            log(CloudSentences.NO_FILES)
             return
         }
-        log("⬇️ Starting download of all ${files.size} files...")
+        log(CloudSentences.downloadingAll(files.size))
         launchWithLoading {
             var successful = 0
             var failed = 0
             files.forEach { file ->
-                log("Downloading (${successful + failed + 1}/${files.size}): ${file.uniqueFilename}")
+                log(
+                    CloudSentences.downloadingPart(
+                        successful + failed + 1,
+                        files.size,
+                        file.uniqueFilename
+                    )
+                )
                 cloudRepository.downloadFile(file.uniqueFilename)
                     .onSuccess { bytes ->
                         saveBytes(context, file.uniqueFilename, bytes)
                             .onSuccess { successful++ }
                             .onFailure { e ->
-                                log("Failed to save ${file.uniqueFilename}: ${e.message}")
+                                log(
+                                    CloudSentences.partDownloadFailed(
+                                        file.uniqueFilename,
+                                        "Failed to save file: ${e.message ?: "unknown error"}"
+                                    )
+                                )
                                 failed++
                             }
                     }
                     .onFailure { e ->
-                        log("Failed to download ${file.uniqueFilename}: ${e.message}")
+                        log(
+                            CloudSentences.partDownloadFailed(
+                                file.uniqueFilename,
+                                e.message ?: "unknown error"
+                            )
+                        )
                         failed++
                     }
             }
-            log("Download complete: $successful/${files.size} succeeded, $failed failed")
+            log(CloudSentences.downloadAllDone(successful, files.size, failed))
             if (successful > 0) log("Files saved to: Downloads/FortniteCloudSync")
         }
     }
@@ -1133,7 +1169,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun uploadFiles(context: Context, uris: List<Uri>) {
         if (uris.isEmpty()) return
-        log("⬆️ Starting upload of ${uris.size} file(s)...")
+        log(CloudSentences.uploadingAll(uris.size))
         launchWithLoading {
             var successful = 0
             var failed = 0
@@ -1145,46 +1181,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@forEachIndexed
                 }
                 if (!cloudRepository.isFileAllowed(filename)) {
-                    log("Skipping restricted file: $filename")
+                    log(CloudSentences.skippedRestricted(filename))
                     failed++
                     return@forEachIndexed
                 }
-                log("Uploading (${index + 1}/${uris.size}): $filename")
+                log(CloudSentences.uploadingPart(index + 1, uris.size, filename))
                 val bytes = try {
                     context.contentResolver.openInputStream(uri)?.readBytes()
                 } catch (e: Exception) {
                     null
                 }
                 if (bytes == null) {
-                    log("Failed to read: $filename")
+                    log(CloudSentences.readFailed(filename))
                     failed++
                     return@forEachIndexed
                 }
                 cloudRepository.uploadFile(filename, bytes)
                     .onSuccess { message ->
-                        log(message)
+                        log(CloudSentences.uploaded(message))
                         successful++
                     }
                     .onFailure { e ->
-                        log("Upload failed for $filename: ${e.message}")
+                        log(CloudSentences.uploadFailed(e.message ?: "unknown error"))
                         failed++
                     }
             }
-            log("Upload complete: $successful/${uris.size} succeeded, $failed failed")
+            log(CloudSentences.uploadAllDone(successful, uris.size, failed))
             refreshFilesInternal()
         }
     }
 
     fun deleteFile(file: CloudFile) {
-        log("🗑️ Deleting ${file.uniqueFilename}...")
+        log(CloudSentences.deleting(file.uniqueFilename))
         launchWithLoading {
             cloudRepository.deleteFile(file.uniqueFilename)
                 .onSuccess { message ->
-                    log(message)
+                    log(CloudSentences.deleted(message))
                     _state.value = _state.value.copy(selectedFile = null)
                     refreshFilesInternal()
                 }
-                .onFailure { e -> log("Delete failed: ${e.message}") }
+                .onFailure { e ->
+                    log(CloudSentences.deleteFailed(e.message ?: "unknown error"))
+                }
         }
     }
 
@@ -1379,7 +1417,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
             "yyyy-MM-dd'T'HH:mm:ss"
         )
-        val output = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+        // Python's strftime writes ASCII digits and a dot, whatever the phone's locale is.
+        val output = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         for (fmt in formats) {
             try {
                 val parser = SimpleDateFormat(fmt, Locale.US)
