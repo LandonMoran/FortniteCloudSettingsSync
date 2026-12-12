@@ -66,6 +66,15 @@ object AppBackend {
     fun verifyToken(): Boolean = AuthBridge.verifyToken()
 
     /**
+     * Put the saved session into the one sign-in object the token calls use, as Python's
+     * single `AUTH` object does. Without this the verifier looks at a different, empty
+     * session and can never confirm a token the app kept between launches.
+     */
+    fun restoreSession(accessToken: String?, accountId: String?, refreshToken: String?) {
+        AuthBridge.restoreSession(accessToken, accountId, refreshToken)
+    }
+
+    /**
      * Where the token request writes its steps. The app reads that file while it waits,
      * because a call into a request that is still running could block too.
      */
