@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented here.
 
+## [1.0.11] - 2026-12-12
+
+### Fixed — the audit's logic fixes are in
+- **The token request and the token check send the same bytes Python sends.** The
+  sign-in module writes the form body, the header lines and their order the way
+  `requests` does, and reads Epic's error body the way Python's f-strings do, so a
+  numeric or empty `errorCode` adds no `[code]` and a numeric `errorMessage` keeps
+  its own text.
+- **The sign-in reply is read as Python reads it.** Epic's redirect page is read
+  from page text, page source or a JSON string, and the two fields are read on
+  their own when a viewer drops the braces.
+- **The cloud storage calls are held to the Python module.** Forty recordings of
+  the real Python module run against the Kotlin port: same request head and order,
+  same body bytes, same answer text. The recording covers the list, download,
+  upload and delete calls, the type names Python reports, and the shapes that stop
+  a call with Python's own error.
+- **A blank sign-in sends no request.** With no token, or a token that is empty,
+  the file calls say "Authentication required" instead of sending a blank bearer
+  header, as Python does.
+- **A saved sign-in is proved before a signed-in screen opens.** One call to
+  Epic's own token check runs at launch. A rejected token is cleared; a call with
+  no answer keeps the sign-in but does not treat it as proved.
+- **The settings edge cases match the Python modules.** A bound turn key, raw
+  gamepad bytes shown as Game default, a raw sub-struct that survives the prune,
+  an existing but empty subgame list, and an empty key name that reads as Not
+  bound are all compared with the Python output, byte for byte.
+- **The cloud status lines live in one place.** Every line says the same words as
+  the Python app, including the download, upload, delete, refusal and sign-in
+  lines and their punctuation.
+
+### Changed
+- **The bindings and controller code is split for reading.** The tables moved to
+  `BindsTables.kt` and `GamepadTables.kt`; `Binds.kt` and `Gamepad.kt` keep the
+  logic. Every table is still reached as `SettingsBinds.X` and
+  `SettingsGamepad.X`, so no caller changed and behaviour is the same.
+
 ## [1.0.10] - 2026-12-12
 
 ### Changed
