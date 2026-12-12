@@ -50,10 +50,11 @@ import com.fortnitecloudsync.data.ShopWording
 /**
  * The Item shop tab: Daily, Featured and Purchases.
  *
- * Browsing is one tap. Buying is two: the entry says the item and the price,
+ * Browsing is one press. Buying is two: the entry says the item and the price,
  * and the question's Buy button is the only thing that sends it. Nothing here
  * equips an item, because equipping voids the refund.
  */
+
 @Composable
 fun ShopTab(state: ShopUiState, actions: ShopActions) {
     val view = LocalView.current
@@ -87,7 +88,7 @@ private fun ShopRoot(state: ShopUiState, actions: ShopActions) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (state.busy) "Reading the item shop." else "Item shop",
+                    shopHeading(state),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier
                         .weight(1f)
@@ -98,11 +99,11 @@ private fun ShopRoot(state: ShopUiState, actions: ShopActions) {
                     enabled = !state.busy,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Refresh the item shop" }
+                        .semantics { contentDescription = "Refresh the shop" }
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Refresh")
+                    Text("Refresh the shop")
                 }
             }
         }
@@ -125,11 +126,11 @@ private fun ShopRoot(state: ShopUiState, actions: ShopActions) {
         }
         item {
             Text(
-                "New items stay unequipped until you choose them in Locker.",
+                "Bought items stay unequipped until you choose them in the Locker tab.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics {
-                    contentDescription = "New items stay unequipped until you choose them in Locker."
+                    contentDescription = "Bought items stay unequipped until you choose them in the Locker tab."
                 }
             )
         }
@@ -140,7 +141,7 @@ private fun ShopRoot(state: ShopUiState, actions: ShopActions) {
                     ChoiceButton(
                         text = part.label,
                         selected = state.part == part,
-                        spoken = part.label + if (state.part == part) ", selected" else "",
+                        spoken = part.spoken + if (state.part == part) ", selected" else "",
                         onClick = { actions.part(part) }
                     )
                 }
@@ -154,21 +155,25 @@ private fun ShopRoot(state: ShopUiState, actions: ShopActions) {
                 OutlinedTextField(
                     value = state.query,
                     onValueChange = actions.query,
-                    label = { Text("Search the shop") },
+                    label = { Text("Search the item shop by name") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = "Search the shop" }
+                        .semantics { contentDescription = "Search the item shop by name" }
                 )
             }
             if (state.busy) {
-                item { Text("Reading the catalog.", style = MaterialTheme.typography.bodyMedium) }
+                item { Text("Reading the shop now.", style = MaterialTheme.typography.bodyMedium) }
             }
             if (!state.busy && state.loaded && state.lines.isEmpty()) {
                 item {
                     Text(
-                        if (state.query.isBlank()) "This part of the shop is empty." else
-                            "Nothing in this part of the shop matches \"${state.query}\".",
+                        if (state.query.isBlank()) {
+                            "No offers in the ${state.part.label} part of the shop today."
+                        } else {
+                            "No offer in the ${state.part.label} part matches \"${state.query}\". " +
+                                "Try a shorter name."
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -176,29 +181,6 @@ private fun ShopRoot(state: ShopUiState, actions: ShopActions) {
             items(state.lines, key = { it.offerId }) { line ->
                 ShopLineRow(line, actions)
             }
-        }
-    }
-}
-
-@Composable
-private fun ShopLineRow(line: ShopLine, actions: ShopActions) {
-    val spoken = line.name + ", " + line.priceText + if (line.owned) ", owned" else ""
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clickable { actions.open(line.offerId) }
-            .semantics { contentDescription = "$spoken. Open this item." },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                line.priceText + if (line.owned) ", owned" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -214,7 +196,7 @@ private fun EntryScreen(state: ShopUiState, actions: ShopActions) {
             TextButton(
                 onClick = actions.close,
                 modifier = Modifier.semantics { contentDescription = "Back to the shop list" }
-            ) { Text("Back") }
+            ) { Text("Back to the shop list") }
         }
         item {
             Text(
@@ -231,13 +213,13 @@ private fun EntryScreen(state: ShopUiState, actions: ShopActions) {
             Text(
                 state.openPriceText,
                 style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.semantics { contentDescription = state.openPriceText }
+                modifier = Modifier.semantics { contentDescription = "Price. ${state.openPriceText}" }
             )
         }
         if (state.openOwned) {
             item {
                 Text(
-                    "You already own this, so it is not for sale to you.",
+                    "You own this item, so the shop will not sell it to you again.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -251,14 +233,20 @@ private fun EntryScreen(state: ShopUiState, actions: ShopActions) {
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .semantics {
-                        contentDescription = "Buy ${state.openName} for ${state.openPriceText}. Asks once more."
+                        contentDescription = "Buy ${state.openName} for ${state.openPriceText}. " +
+                            "Asks you to confirm first."
                     }
-            ) { Text("Buy", fontSize = 18.sp) }
+            ) {
+                Text(
+                    "Buy ${state.openName} for ${state.openPriceText}",
+                    fontSize = 18.sp
+                )
+            }
         }
         item { Notice(state.notice) }
         item {
             Text(
-                "New items stay unequipped until you choose them in Locker.",
+                "Bought items stay unequipped until you choose them in the Locker tab.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -266,139 +254,3 @@ private fun EntryScreen(state: ShopUiState, actions: ShopActions) {
     }
 }
 
-private fun LazyListScope.purchasesSection(state: ShopUiState, actions: ShopActions) {
-    // A running count of the cancel and refund calls, not the Return Tickets.
-    item {
-        Text(
-            ShopWording.cancelled(state.refundsUsed),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.semantics {
-                contentDescription = ShopWording.cancelled(state.refundsUsed)
-            }
-        )
-    }
-    if (state.returnTickets != null) {
-        item {
-            Text(
-                ShopWording.returnTickets(state.returnTickets),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.semantics {
-                    contentDescription = ShopWording.returnTickets(state.returnTickets)
-                }
-            )
-        }
-    }
-    if (state.purchasesBusy) {
-        item { Text("Reading your purchases.", style = MaterialTheme.typography.bodyMedium) }
-    }
-    if (!state.purchasesBusy && state.purchases.isEmpty()) {
-        item { Text("No purchases to show.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
-    items(state.purchases, key = { it.purchaseId }) { purchase ->
-        PurchaseRow(purchase, actions)
-    }
-}
-
-@Composable
-private fun PurchaseRow(purchase: ShopPurchaseLine, actions: ShopActions) {
-    val spoken = "${purchase.name}, ${purchase.day}, ${purchase.totalText}"
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = spoken },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(purchase.name, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "${purchase.day}, ${purchase.totalText}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.size(8.dp))
-            OutlinedButton(
-                onClick = { actions.askRefund(purchase.purchaseId) },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = "Refund ${purchase.name}. Asks first." }
-            ) { Text("Refund") }
-        }
-    }
-}
-
-/** The second press for a buy. Nothing is sent before its Buy button. */
-@Composable
-private fun BuyConfirmDialog(state: ShopUiState, actions: ShopActions) {
-    val question = "Buy ${state.openName} for ${state.openPriceText}?"
-    AlertDialog(
-        onDismissRequest = actions.cancelBuy,
-        title = {
-            Text(
-                question,
-                modifier = Modifier.semantics {
-                    contentDescription = question
-                    liveRegion = LiveRegionMode.Assertive
-                }
-            )
-        },
-        text = {
-            Text(
-                "This is the last question. The item is bought when you press the button below.",
-                style = MaterialTheme.typography.bodyLarge
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = actions.confirmBuy,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = "Buy for ${state.openPriceText}. $question" }
-            ) { Text("Buy for ${state.openPriceText}") }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = actions.cancelBuy,
-                modifier = Modifier.semantics { contentDescription = "Not now. $question" }
-            ) { Text("Not now") }
-        }
-    )
-}
-
-/** The one question a refund asks. */
-@Composable
-private fun RefundDialog(purchase: ShopPurchaseLine, actions: ShopActions) {
-    val question = "Refund ${purchase.name} for ${purchase.totalText}?"
-    AlertDialog(
-        onDismissRequest = actions.cancelRefund,
-        title = {
-            Text(
-                question,
-                modifier = Modifier.semantics {
-                    contentDescription = question
-                    liveRegion = LiveRegionMode.Assertive
-                }
-            )
-        },
-        text = {
-            Text(
-                "The V-Bucks come back when you press Refund.",
-                style = MaterialTheme.typography.bodyLarge
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = actions.confirmRefund,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = "Refund. $question" }
-            ) { Text("Refund") }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = actions.cancelRefund,
-                modifier = Modifier.semantics { contentDescription = "Keep it. $question" }
-            ) { Text("Keep it") }
-        }
-    )
-}
