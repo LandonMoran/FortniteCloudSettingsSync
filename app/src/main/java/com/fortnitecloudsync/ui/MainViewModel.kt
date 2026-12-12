@@ -1,0 +1,152 @@
+package com.fortnitecloudsync.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.AppSettings
+import com.fortnitecloudsync.data.AppSettingsStore
+import com.fortnitecloudsync.data.AuthRepository
+import com.fortnitecloudsync.data.CloudStorageRepository
+import com.fortnitecloudsync.data.DownloadSaver
+import com.fortnitecloudsync.data.InvitePermission
+import com.fortnitecloudsync.data.Joinability
+import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.GameMode
+import com.fortnitecloudsync.data.ModeSwitch
+import com.fortnitecloudsync.data.PartyChanges
+import com.fortnitecloudsync.data.PartyPrivacy
+import com.fortnitecloudsync.data.PartyStatusLine
+import com.fortnitecloudsync.data.ResultDetail
+import com.fortnitecloudsync.data.SharedPreferencesAppSettingsStore
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.data.ShellState
+import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.StatusCache
+import com.fortnitecloudsync.data.TeamSize
+import com.fortnitecloudsync.data.UsualMode
+import com.fortnitecloudsync.data.Wording
+import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.token.SessionKeeper
+import com.fortnitecloudsync.data.token.SignInProof
+import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.SettingsGroup
+import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloud.discovery.ModeSearch
+import com.fortnitecloud.discovery.UrlConnectionTransport as DiscoveryTransport
+import com.fortnitecloudsync.eosparties.AcceptPartyInvite
+import com.fortnitecloudsync.eosparties.EosPartyApi
+import com.fortnitecloudsync.eosparties.FetchPartyState
+import com.fortnitecloudsync.eosparties.Friend
+import com.fortnitecloudsync.eosparties.Friends
+import com.fortnitecloudsync.eosparties.InvitePartyMember
+import com.fortnitecloudsync.eosparties.KickPartyMember
+import com.fortnitecloudsync.eosparties.PartyException
+import com.fortnitecloudsync.eosparties.PartyInvite
+import com.fortnitecloudsync.eosparties.PartyJoinRequest
+import com.fortnitecloudsync.eosparties.PartyState
+import com.fortnitecloudsync.eosparties.PromotePartyMember
+import com.fortnitecloudsync.eosparties.RequestToJoinParty
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import com.fortnitecloudsync.partysocial.ChatApi
+import com.fortnitecloudsync.partysocial.ChatException
+import com.fortnitecloudsync.partysocial.ChatKey
+import com.fortnitecloudsync.partysocial.ChatKeyStore
+import com.fortnitecloudsync.partysocial.ChatMessage
+import com.fortnitecloudsync.partysocial.EpicChat
+import com.fortnitecloudsync.partysocial.Whisper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * The app state for every screen.
+ *
+ * The class owns the state and the sign-in proof; each part of its work lives in
+ * one of the classes it extends, so no single file is too large to read or to push.
+ */
+class MainViewModel(application: Application) : MainViewModelAuth(application) {
+
+        init {
+            val app = getApplication<Application>()
+            usual = StatusCache.usualMode(app)
+            settings = settingsStore.read()
+            _state.value = _state.value.copy(
+                usualMode = usual,
+                statusLine = PartyStatusLine.noParty(usual, settings.wording),
+                appVersion = appVersion(app),
+                appSettings = settings
+            )
+            log("Ready. Not signed in yet.")
+            log("Uploading a file replaces an existing file with the same name.")
+            log("Some platform files, such as the Switch file, are hidden by default.")
+
+            // No browser, no code. The saved sign-in is proved with one cheap call
+            // before any signed-in screen opens, because a stored token can be dead
+            // while every stored field still looks right. The call is network work,
+            // so it runs off the main thread.
+            _state.value = _state.value.copy(isLoading = true)
+            viewModelScope.launch {
+                val proof = withContext(Dispatchers.IO) { authRepository.startSession() }
+                if (proof == SignInProof.WORKING) {
+                    _state.value = _state.value.copy(
+                        isAuthenticated = true,
+                        accountLabel = accountLabel(),
+                        isLoading = false
+                    )
+                    log("Signed in with the saved Epic sign-in.")
+                    refreshFilesInternal()
+                    refreshPartyInternal()
+                } else {
+                    _state.value = _state.value.copy(isLoading = false)
+                    // No saved sign-in says nothing: nothing ended. Only a saved
+                    // sign-in that failed gets a sentence, and it says what to do.
+                    val sentence = when (proof) {
+                        SignInProof.REJECTED -> SessionKeeper.SIGN_IN_AGAIN
+                        SignInProof.UNREACHABLE -> SessionKeeper.SIGN_IN_UNPROVED
+                        SignInProof.NO_SIGN_IN, SignInProof.WORKING -> null
+                    }
+                    if (sentence != null) {
+                        log(sentence)
+                        _state.value = _state.value.copy(signInError = sentence)
+                    }
+                }
+            }
+        }
+
+        companion object {
+            const val SETTINGS_FILE_NAME = SETTINGS_FILE_NAME_VALUE
+
+            /** A settings file the editor can open: ClientSettings*.Sav, except the Switch one. */
+            fun isSettingsFile(name: String): Boolean =
+                name.startsWith("ClientSettings", ignoreCase = true) &&
+                    name.endsWith(".Sav", ignoreCase = true) &&
+                    !name.equals("ClientSettingsSwitch.Sav", ignoreCase = true)
+        }
+}
+
+/** The settings file the editor opens when the account has more than one. */
+internal const val SETTINGS_FILE_NAME_VALUE = "ClientSettings.Sav"
+
+/** A settings file the editor can open: ClientSettings*.Sav, except the Switch one. */
+internal fun isSettingsFileName(name: String): Boolean =
+    name.startsWith("ClientSettings", ignoreCase = true) &&
+        name.endsWith(".Sav", ignoreCase = true) &&
+        !name.equals("ClientSettingsSwitch.Sav", ignoreCase = true)
