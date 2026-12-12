@@ -1,0 +1,236 @@
+package com.fortnitecloudsync.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.AppSettings
+import com.fortnitecloudsync.data.AppSettingsStore
+import com.fortnitecloudsync.data.AuthRepository
+import com.fortnitecloudsync.data.CloudStorageRepository
+import com.fortnitecloudsync.data.DownloadSaver
+import com.fortnitecloudsync.data.InvitePermission
+import com.fortnitecloudsync.data.Joinability
+import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.GameMode
+import com.fortnitecloudsync.data.ModeSwitch
+import com.fortnitecloudsync.data.PartyChanges
+import com.fortnitecloudsync.data.PartyPrivacy
+import com.fortnitecloudsync.data.PartyStatusLine
+import com.fortnitecloudsync.data.ResultDetail
+import com.fortnitecloudsync.data.SharedPreferencesAppSettingsStore
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.data.ShellState
+import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.StatusCache
+import com.fortnitecloudsync.data.TeamSize
+import com.fortnitecloudsync.data.UsualMode
+import com.fortnitecloudsync.data.Wording
+import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.token.SessionKeeper
+import com.fortnitecloudsync.data.token.SignInProof
+import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.SettingsGroup
+import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloud.discovery.ModeSearch
+import com.fortnitecloud.discovery.UrlConnectionTransport as DiscoveryTransport
+import com.fortnitecloudsync.eosparties.AcceptPartyInvite
+import com.fortnitecloudsync.eosparties.EosPartyApi
+import com.fortnitecloudsync.eosparties.FetchPartyState
+import com.fortnitecloudsync.eosparties.Friend
+import com.fortnitecloudsync.eosparties.Friends
+import com.fortnitecloudsync.eosparties.InvitePartyMember
+import com.fortnitecloudsync.eosparties.KickPartyMember
+import com.fortnitecloudsync.eosparties.PartyException
+import com.fortnitecloudsync.eosparties.PartyInvite
+import com.fortnitecloudsync.eosparties.PartyJoinRequest
+import com.fortnitecloudsync.eosparties.PartyState
+import com.fortnitecloudsync.eosparties.PromotePartyMember
+import com.fortnitecloudsync.eosparties.RequestToJoinParty
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import com.fortnitecloudsync.partysocial.ChatApi
+import com.fortnitecloudsync.partysocial.ChatException
+import com.fortnitecloudsync.partysocial.ChatKey
+import com.fortnitecloudsync.partysocial.ChatKeyStore
+import com.fortnitecloudsync.partysocial.ChatMessage
+import com.fortnitecloudsync.partysocial.EpicChat
+import com.fortnitecloudsync.partysocial.Whisper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/** The tab bar and the Mode tab: the switch, the search, the switch question. */
+abstract class MainViewModelShell(application: Application) : MainViewModelAppSettings(application) {
+
+    // The shell ------------------------------------------------------------------
+
+    fun selectTab(tab: ShellTab) {
+        _state.value = _state.value.copy(shell = _state.value.shell.open(tab))
+        if (tab == ShellTab.PARTY) refreshParty()
+    }
+
+    fun chooseMode(modeKey: String) {
+        if (ModeCatalog.byKey(modeKey) == null) return
+        _state.value = _state.value.copy(shell = _state.value.shell.choose(modeKey))
+    }
+
+    fun cancelModeChoice() {
+        _state.value = _state.value.copy(shell = _state.value.shell.stopChoosing())
+    }
+
+    /** A team size was said: pick it and switch with one call. */
+    fun chooseTeam(teamKey: String) {
+        val mode = _state.value.shell.choosingMode ?: return
+        _state.value = _state.value.copy(shell = _state.value.shell.stopChoosing())
+        switchMode(mode.key, teamKey)
+    }
+
+    fun switchMode(modeKey: String, teamKey: String?) {
+        val mode = ModeCatalog.byKey(modeKey)
+        if (mode == null) {
+            speak("Unknown mode. Nothing was sent.")
+            return
+        }
+        if (settings.askBeforeSwitch) {
+            val team = TeamSize.byKey(teamKey ?: usual.teamKey) ?: TeamSize.SOLO
+            _state.value = _state.value.copy(
+                pendingSwitch = PendingSwitch(mode.key, team.key, "${mode.name}, ${team.key}")
+            )
+            speak("Switch to ${mode.name}, ${team.key}?")
+            return
+        }
+        launchSwitch(mode, teamKey)
+    }
+
+    /** He said yes to the switch question. */
+    fun confirmSwitch() {
+        val pending = _state.value.pendingSwitch ?: return
+        _state.value = _state.value.copy(pendingSwitch = null)
+        val mode = ModeCatalog.byKey(pending.modeKey) ?: return
+        launchSwitch(mode, pending.teamKey)
+    }
+
+    /** He said no. Nothing is sent. */
+    fun cancelSwitch() {
+        if (_state.value.pendingSwitch == null) return
+        _state.value = _state.value.copy(pendingSwitch = null)
+        speak("No switch made.")
+    }
+
+    internal fun launchSwitch(mode: GameMode, teamKey: String?) {
+        launchWithLoading {
+            val report = withContext(Dispatchers.IO) {
+                ModeSwitch({ Session.epicToken() }).launch(mode.key, teamKey)
+            }
+            speak(report.spoken)
+            if (!report.ok) return@launchWithLoading
+            val team = TeamSize.byKey(teamKey ?: usual.teamKey) ?: TeamSize.SOLO
+            usual = UsualMode(modeKey = mode.key, teamKey = team.key, fill = usual.fill)
+            afterModeSwitch()
+            if (settings.vibrateOnSwitch) vibrate()
+        }
+    }
+
+    /** A short buzz, so he feels that the switch worked. */
+    internal fun vibrate() {
+        runCatching {
+            val vibrator = getApplication<Application>()
+                .getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+            vibrator.vibrate(VibrationEffect.createOneShot(40L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
+    /** One tap on a search result: switch by its link code. */
+    fun switchToResult(result: ModeResult) {
+        val team = when (result.teamSize) {
+            1 -> "solo"
+            2 -> "duo"
+            3, 4 -> "squad"
+            else -> null
+        }
+        switchIsland(result.code, team)
+    }
+
+    internal fun switchIsland(code: String, teamKey: String?) {
+        launchWithLoading {
+            val report = withContext(Dispatchers.IO) {
+                ModeSwitch({ Session.epicToken() }).launchIsland(code, teamKey)
+            }
+            speak(report.spoken)
+            if (!report.ok) return@launchWithLoading
+            val named = PartyStatusLine.describe(code)
+            val key = named?.first?.let { name ->
+                ModeCatalog.modes.firstOrNull { it.name == name }?.key
+            }
+            if (key != null) {
+                val team = named?.second ?: teamKey ?: usual.teamKey
+                usual = UsualMode(modeKey = key, teamKey = team, fill = usual.fill)
+            }
+            afterModeSwitch()
+        }
+    }
+
+    internal suspend fun afterModeSwitch() {
+        val line = PartyStatusLine.text(partyState, Session.accountId().orEmpty(), usual, settings.wording)
+        StatusCache.save(getApplication(), line, usual)
+        _state.value = _state.value.copy(usualMode = usual, statusLine = line)
+        refreshPartyInternal()
+    }
+
+    /** The widget button and the home screen shortcut land here. */
+    fun switchUsualMode() {
+        switchMode(usual.modeKey, usual.teamKey)
+    }
+
+    fun searchModes(query: String) {
+        _state.value = _state.value.copy(searchQuery = query)
+        if (query.isBlank()) {
+            _state.value = _state.value.copy(searchResults = emptyList(), searchBusy = false)
+            return
+        }
+        val account = Session.accountId() ?: return
+        val token = Session.epicToken().orEmpty()
+        val local = ModeSearch(DiscoveryTransport(), token, "", account).searchLocal(query)
+        _state.value = _state.value.copy(searchResults = local, searchBusy = false)
+    }
+
+    /** Ask Epic for live matches, with their player counts. Typing stays offline. */
+    fun searchLive() {
+        val query = _state.value.searchQuery.trim()
+        if (query.isBlank()) return
+        val account = Session.accountId() ?: return
+        val token = Session.epicToken().orEmpty()
+        _state.value = _state.value.copy(searchBusy = true)
+        viewModelScope.launch {
+            val live = withContext(Dispatchers.IO) {
+                runCatching {
+                    ModeSearch(DiscoveryTransport(), token, "", account).search(query)
+                }.getOrNull()
+            }
+            if (_state.value.searchQuery.trim() != query) return@launch
+            if (live == null) {
+                _state.value = _state.value.copy(searchBusy = false)
+                speak("Live search is not available. Showing your modes.")
+            } else {
+                _state.value = _state.value.copy(searchResults = live, searchBusy = false)
+            }
+        }
+    }
+}
