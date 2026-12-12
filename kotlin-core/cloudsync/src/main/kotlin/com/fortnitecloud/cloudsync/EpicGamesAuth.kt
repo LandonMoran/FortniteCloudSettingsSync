@@ -1,0 +1,107 @@
+/** The Epic Games sign-in half of the Python module, with the same request bytes. */
+package com.fortnitecloud.cloudsync
+
+import java.util.Base64
+
+const val CLIENT_ID: String = "ec684b8c687f479fadea3cb2ad83f5c6"
+const val CLIENT_SECRET: String = "e1f31c211f28413186262d37a13fc84d"
+const val ACCOUNT_BASE_URL: String = "https://account-public-service-prod03.ol.epicgames.com"
+const val FORTNITE_BASE_URL: String = "https://fortnite-public-service-prod11.ol.epicgames.com"
+const val AUTHORIZATION_URL: String =
+    "https://www.epicgames.com/id/logout?redirectUrl=https%3A//www.epicgames.com/id/login%3F" +
+        "redirectUrl%3Dhttps%253A//www.epicgames.com/id/api/redirect%253F" +
+        "clientId%253Dec684b8c687f479fadea3cb2ad83f5c6%2526responseType%253Dcode"
+
+/**
+ * Handle Epic Games authentication.
+ *
+ * Python keeps the session in three fields on the object and never writes them to disk, never
+ * refreshes a token and never retries a request. This class does the same on purpose: a login
+ * script that quietly refreshes would send requests the Python module never sends.
+ */
+class EpicGamesAuth(
+    val clientId: String = CLIENT_ID,
+    val clientSecret: String = CLIENT_SECRET,
+    /** Python's `ACCOUNT_BASE_URL` is a module global; tests point it at the stub. */
+    var accountBaseUrl: String = ACCOUNT_BASE_URL,
+    private val http: CloudHttpClient = CloudHttpClient(),
+) {
+    var accessToken: String? = null
+    var accountId: String? = null
+    var refreshToken: String? = null
+
+    fun clearSession() {
+        accessToken = null
+        accountId = null
+        refreshToken = null
+    }
+
+    /** The basic credential Epic expects in the Authorization header. */
+    fun getAuthHeader(): String =
+        Base64.getEncoder().encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8))
+
+    fun getAuthorizationUrl(): String = AUTHORIZATION_URL
+
+    /** `exchange_code_login`: the form POST and its messages are the same as Python's. */
+    fun exchangeCodeLogin(exchangeCode: String): Pair<Boolean, String> {
+        val url = "$accountBaseUrl/account/api/oauth/token"
+        val headers = linkedMapOf(
+            "Authorization" to "basic ${getAuthHeader()}",
+            "Content-Type" to "application/x-www-form-urlencoded",
+        )
+        // requests encodes a dict in insertion order, with quote_plus: a space is +, the
+        // rest of the unreserved set is left alone, and the code is unquoted first.
+        val form = "grant_type=authorization_code" +
+            "&code=${PyCompat.quotePlus(PyCompat.unquote(exchangeCode))}" +
+            "&token_type=eg1"
+
+        val response = try {
+            http.post(url, headers, form.toByteArray(Charsets.UTF_8))
+        } catch (exc: CloudRequestException) {
+            return false to "Network error during authentication: ${exc.message}"
+        }
+
+        if (response.status == 200) {
+            val result = try {
+                JsonValue.parse(response.text) as? Map<*, *>
+            } catch (_: CloudRequestException) {
+                null
+            }
+            if (result != null) {
+                accessToken = JsonValue.stringOrNull(result["access_token"])
+                    ?: result["access_token"]?.let { JsonValue.pyText(it) }
+                accountId = JsonValue.stringOrNull(result["account_id"])
+                    ?: result["account_id"]?.let { JsonValue.pyText(it) }
+                refreshToken = JsonValue.stringOrNull(result["refresh_token"])
+                    ?: result["refresh_token"]?.let { JsonValue.pyText(it) }
+
+                if (!accessToken.isNullOrEmpty() && !accountId.isNullOrEmpty()) {
+                    return true to "Authentication successful! Account ID: $accountId"
+                }
+            }
+            return false to "Authentication failed: Missing token or account ID"
+        }
+
+        val errorMessage = try {
+            val data = JsonValue.parse(response.text) as? Map<*, *>
+            var message = JsonValue.pyText(data?.get("errorMessage") ?: "Unknown error")
+            val code = JsonValue.pyText(data?.get("errorCode") ?: "")
+            if (code.isNotEmpty()) message = "$message [$code]"
+            message
+        } catch (_: Exception) {
+            response.text
+        }
+        return false to "Authentication failed: ${response.status}\nError: $errorMessage"
+    }
+
+    /** `verify_token`: a 200 is the only success, and a transport failure is only `false`. */
+    fun verifyToken(): Boolean {
+        if (accessToken.isNullOrEmpty()) return false
+        val url = "$accountBaseUrl/account/api/oauth/verify"
+        return try {
+            http.get(url, linkedMapOf("Authorization" to "bearer $accessToken")).status == 200
+        } catch (_: CloudRequestException) {
+            false
+        }
+    }
+}

@@ -1,0 +1,185 @@
+package com.fortnitecloudsync.data
+
+import com.fortnitecloudsync.eosparties.PartyInfo
+import com.fortnitecloudsync.eosparties.PartyMember
+import com.fortnitecloudsync.eosparties.PartyState
+
+/**
+ * The mode he last picked, kept so the status line still has a mode when the party
+ * record does not say one (no party, or a party that has not named a playlist yet).
+ */
+data class UsualMode(
+    val modeKey: String = "zero-build",
+    val teamKey: String = "solo",
+    val fill: Boolean = false
+) {
+    val mode: GameMode get() = ModeCatalog.byKey(modeKey) ?: ModeCatalog.byKey("zero-build")!!
+    val team: TeamSize get() = TeamSize.byKey(teamKey) ?: TeamSize.SOLO
+    val modeName: String get() = mode.name
+    val teamWord: String get() = team.key
+}
+
+/**
+ * The one spoken line every screen starts with.
+ *
+ * It is built from the live party record: the mode name, the team size, the fill
+ * setting, the party size and whether he leads. Anything the record does not say
+ * falls back to his usual mode, so the line is never empty and never longer than
+ * one sentence pair.
+ */
+object PartyStatusLine {
+
+    private val playlistKeys = listOf(
+        "Default:PlaylistName_s",
+        "PlaylistName_s",
+        "urn:epic:cfg:playlist_s",
+        "Default:Playlist_s",
+        "Playlist_s"
+    )
+
+    private val fillKeys = listOf(
+        "Default:TeamFillOption_s",
+        "TeamFillOption_s",
+        "urn:epic:cfg:fill_s",
+        "Default:FillOption_s",
+        "FillOption_s"
+    )
+
+    /** The line for a party state, or for no party. */
+    fun text(
+        state: PartyState?,
+        selfAccountId: String,
+        usual: UsualMode,
+        wording: Wording = Wording.SHORT
+    ): String {
+        val party = state?.party
+        if (party == null || party.id.isBlank()) return noParty(usual, wording)
+
+        val code = playlistCode(party, selfAccountId)
+        val named = code?.let { describe(it) }
+        val modeName = named?.first ?: usual.modeName
+        val size = party.members.size.takeIf { it > 0 }
+            ?: party.memberIds.size.takeIf { it > 0 }
+            ?: 1
+        val teamWord = named?.second
+            ?: if (code != null) teamFromSize(size) else usual.teamWord
+        val fill = fillSetting(party, selfAccountId) ?: usual.fill
+        val leader = if (party.leaderId.isNotBlank() && party.leaderId == selfAccountId) {
+            "you are the leader"
+        } else {
+            "you are not the leader"
+        }
+
+        return when (wording) {
+            Wording.SHORT ->
+                "$modeName, $teamWord, ${fillWord(fill)}. Party of ${countWord(size)}, $leader."
+            Wording.FRIENDLY ->
+                "You are in $modeName, $teamWord, ${fillWord(fill)}. " +
+                    "Your party of ${countWord(size)}, $leader."
+        }
+    }
+
+    /** The line when there is no party. */
+    fun noParty(usual: UsualMode, wording: Wording = Wording.SHORT): String = when (wording) {
+        Wording.SHORT ->
+            "No party. Your usual mode is ${usual.modeName}, ${usual.teamWord}, ${fillWord(usual.fill)}."
+        Wording.FRIENDLY ->
+            "You are not in a party. Your usual mode is " +
+                "${usual.modeName}, ${usual.teamWord}, ${fillWord(usual.fill)}."
+    }
+
+    /** The playlist code the party record carries, if it carries one. */
+    fun playlistCode(party: PartyInfo, selfAccountId: String): String? {
+        value(party.meta, playlistKeys)?.let { return it }
+        party.members.firstOrNull { it.accountId == selfAccountId }
+            ?.let { member -> value(member.meta, playlistKeys)?.let { return it } }
+        return null
+    }
+
+    /** The fill setting the party record carries, if it carries one. */
+    fun fillSetting(party: PartyInfo, selfAccountId: String): Boolean? {
+        val raw = value(party.meta, fillKeys)
+            ?: party.members.firstOrNull { it.accountId == selfAccountId }?.let { value(it.meta, fillKeys) }
+            ?: return null
+        return when (raw.trim().lowercase()) {
+            "fill", "true", "on", "yes" -> true
+            "nofill", "no fill", "false", "off", "no" -> false
+            else -> null
+        }
+    }
+
+    /**
+     * A mode name and team size from a link code. A code that covers every team
+     * size (Battle Royale) names only the mode, and the team comes from the party.
+     */
+    fun describe(code: String): Pair<String, String?>? {
+        // Battle Royale has one code for every team size, so its team comes from
+        // the party, not from the code.
+        if (code == "experience_br") return "Battle Royale" to null
+        for (mode in ModeCatalog.modes) {
+            for (team in mode.teams) {
+                if (mode.codeFor(team) == code) return mode.name to team.key
+            }
+        }
+        return null
+    }
+
+    /** The spoken team size for a party of [size] players. */
+    fun teamFromSize(size: Int): String = when {
+        size <= 1 -> "solo"
+        size == 2 -> "duo"
+        else -> "squad"
+    }
+
+    private fun fillWord(fill: Boolean): String = if (fill) "fill on" else "no fill"
+
+    private fun countWord(size: Int): String = when (size) {
+        1 -> "one"
+        2 -> "two"
+        3 -> "three"
+        4 -> "four"
+        else -> size.toString()
+    }
+
+    private fun value(meta: Map<String, Any?>, keys: List<String>): String? {
+        for (key in keys) {
+            val item = meta[key] ?: continue
+            when (item) {
+                is String -> if (item.isNotBlank()) return item
+                is Boolean -> return if (item) "true" else "false"
+                is Number -> return item.toString()
+            }
+        }
+        return null
+    }
+
+    /** "Xbox", "PC" or "Unknown platform", from the member's game connection. */
+    fun platform(member: PartyMember): String {
+        for (connection in member.connections) {
+            val named = value(
+                connection.meta,
+                listOf("urn:epic:conn:platform_s", "platform", "Platform_s")
+            )
+            platformName(named)?.let { return it }
+            platformName(connection.id)?.let { return it }
+        }
+        return value(
+            member.meta,
+            listOf("urn:epic:member:platform_s", "platform", "Platform_s")
+        )?.let { platformName(it) ?: it } ?: "Unknown platform"
+    }
+
+    private fun platformName(raw: String?): String? {
+        val text = raw.orEmpty().uppercase()
+        return when {
+            "XSX" in text || "XBOX" in text -> "Xbox"
+            "PS5" in text -> "PlayStation 5"
+            "PS4" in text -> "PlayStation 4"
+            "SWT" in text || "SWITCH" in text -> "Switch"
+            "AND" in text || "ANDROID" in text -> "Android"
+            "IOS" in text || "IPHONE" in text -> "iPhone"
+            "WIN" in text || "PC" in text || "WINDOWS" in text -> "PC"
+            else -> null
+        }
+    }
+}

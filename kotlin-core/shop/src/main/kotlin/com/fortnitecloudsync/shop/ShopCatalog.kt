@@ -1,0 +1,161 @@
+package com.fortnitecloudsync.shop
+
+import com.fortnitecloudsync.eosparties.Json
+import java.util.Locale
+
+// One price line on an offer. The shop sends a list per offer; only the
+// MtxCurrency line is V-Bucks.
+data class ShopPrice(
+    val currencyType: String,
+    val regularPrice: Int,
+    val finalPrice: Int
+)
+
+// One entry of the item shop, as GET /storefront/v2/catalog sends it:
+// offerId, devName, offerType, prices, giftInfo, requirements, dailyLimit,
+// categories and the items it grants.
+data class ShopOffer(
+    val offerId: String,
+    val devName: String,
+    val offerType: String,
+    val prices: List<ShopPrice>,
+    /** The template ids this offer grants, in lower case, so an owned check is one lookup. */
+    val itemIds: List<String>,
+    val categories: List<String>
+) {
+    /**
+     * The V-Bucks price, read from finalPrice. Null when the shop sends no
+     * MtxCurrency line: then the screen says there is no price and does not
+     * offer the Buy button.
+     */
+    val vbucks: Int? get() = prices
+        .firstOrNull { it.currencyType.equals(CURRENCY, ignoreCase = true) }
+        ?.finalPrice
+
+    /** The item name, from devName. */
+    val name: String get() = ShopName.fromDevName(devName, offerId)
+
+    /** `1,200 V-Bucks`, or one plain line when the shop sent no price. */
+    val spokenPrice: String get() = vbucks?.let { ShopName.vbucks(it) } ?: NO_PRICE
+
+    /** True when he already owns one of the items this offer grants. */
+    fun owned(ownedIds: Set<String>): Boolean = itemIds.any { ownedIds.contains(it) }
+
+    companion object {
+        const val CURRENCY = "MtxCurrency"
+        const val NO_PRICE = "no price shown"
+    }
+}
+
+// One named part of the catalog: the daily shop, or a featured shop.
+data class ShopStorefront(val name: String, val offers: List<ShopOffer>)
+
+/**
+ * The whole catalog, which is about 1.7 MB and holds every storefront.
+ *
+ * The daily part is `BRDailyStorefront`. The featured part is `BRSFeatured`
+ * and `BRSpecialFeatured`. Nothing else is shown.
+ */
+class ShopCatalog(val storefronts: List<ShopStorefront>) {
+
+    val daily: List<ShopOffer>
+        get() = storefronts.firstOrNull { it.name.equals(DAILY_STOREFRONT, ignoreCase = true) }
+            ?.offers.orEmpty()
+
+    val featured: List<ShopOffer>
+        get() = storefronts
+            .filter {
+                it.name.equals(FEATURED_STOREFRONT, ignoreCase = true) ||
+                    it.name.equals(SPECIAL_FEATURED_STOREFRONT, ignoreCase = true)
+            }
+            .flatMap { it.offers }
+            .distinctBy { it.offerId }
+
+    companion object {
+        const val DAILY_STOREFRONT = "BRDailyStorefront"
+        const val FEATURED_STOREFRONT = "BRSFeatured"
+        const val SPECIAL_FEATURED_STOREFRONT = "BRSpecialFeatured"
+
+        val EMPTY = ShopCatalog(emptyList())
+
+        /** Read the catalog body. A body with no storefronts is an empty catalog. */
+        fun parse(text: String): ShopCatalog {
+            val root = runCatching { Json.mapOrNull(Json.parse(text)) }.getOrNull()
+                ?: return EMPTY
+            val fronts = Json.listOrNull(root["storefronts"]).orEmpty().mapNotNull { raw ->
+                val front = Json.mapOrNull(raw) ?: return@mapNotNull null
+                val name = Json.text(front["name"]).orEmpty()
+                val offers = Json.listOrNull(front["catalogEntries"]).orEmpty()
+                    .mapNotNull { entry -> offer(entry) }
+                ShopStorefront(name, offers)
+            }.filter { it.offers.isNotEmpty() }
+            return ShopCatalog(fronts)
+        }
+
+        private fun offer(raw: Any?): ShopOffer? {
+            val entry = Json.mapOrNull(raw) ?: return null
+            val offerId = Json.text(entry["offerId"]).orEmpty()
+            if (offerId.isBlank()) return null
+            return ShopOffer(
+                offerId = offerId,
+                devName = Json.text(entry["devName"]).orEmpty(),
+                offerType = Json.text(entry["offerType"]).orEmpty(),
+                prices = Json.listOrNull(entry["prices"]).orEmpty().mapNotNull { line ->
+                    val price = Json.mapOrNull(line) ?: return@mapNotNull null
+                    ShopPrice(
+                        currencyType = Json.text(price["currencyType"]).orEmpty(),
+                        regularPrice = ShopNumbers.int(price["regularPrice"]) ?: 0,
+                        finalPrice = ShopNumbers.int(price["finalPrice"]) ?: 0
+                    )
+                },
+                itemIds = grants(entry).map { it.lowercase(Locale.US) }.distinct(),
+                categories = Json.listOrNull(entry["categories"]).orEmpty()
+                    .mapNotNull { Json.text(it) }
+            )
+        }
+
+        /** The items an offer grants. Some entries keep them under metaInfo. */
+        private fun grants(entry: Map<String, Any?>): List<String> {
+            val direct = Json.listOrNull(entry["itemGrants"]).orEmpty()
+            val meta = Json.mapOrNull(entry["metaInfo"])
+                ?.let { Json.listOrNull(it["itemGrants"]) }
+                .orEmpty()
+            return (direct + meta).mapNotNull { grant ->
+                Json.mapOrNull(grant)?.let { Json.text(it["templateId"]) }
+            }.filter { it.isNotBlank() }
+        }
+    }
+}
+
+/** The game's devName in plain words, and a V-Bucks amount with its separator. */
+object ShopName {
+
+    private val QUANTITY = Regex("^\\[[^\\]]*]\\s*\\d+\\s*x\\s+", RegexOption.IGNORE_CASE)
+    private val PRICE_TAIL = Regex("\\s+for\\s+\\d+\\s+\\S+\\s*$", RegexOption.IGNORE_CASE)
+
+    /**
+     * `[VIRTUAL]1 x The Best Cat for 1200 MtxCurrency` -> `The Best Cat`.
+     * A devName with another shape is said as it is, and an empty one falls
+     * back to the offer id.
+     */
+    fun fromDevName(devName: String, offerId: String): String {
+        val cleaned = PRICE_TAIL.replace(QUANTITY.replace(devName.trim(), ""), "").trim()
+        if (cleaned.isNotBlank()) return cleaned
+        if (devName.isNotBlank()) return devName.trim()
+        return offerId.substringAfterLast('/').ifBlank { offerId }
+    }
+
+    /** `1200` -> `1,200 V-Bucks`. */
+    fun vbucks(amount: Int): String = String.format(Locale.US, "%,d V-Bucks", amount)
+}
+
+// The JSON reader answers whole numbers as Long, so one place turns them into Int.
+internal object ShopNumbers {
+    fun int(value: Any?): Int? = when (value) {
+        is Long -> value.toInt()
+        is Int -> value
+        is Double -> value.toInt()
+        is String -> value.trim().toIntOrNull()
+        else -> null
+    }
+}

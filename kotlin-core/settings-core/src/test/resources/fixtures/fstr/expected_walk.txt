@@ -1,0 +1,7 @@
+WideText	StrProperty	fsn:"WideText"	fsw:"Gr\u00fc\u00dfe \ud83d\ude00"
+NarrowText	StrProperty	fsn:"NarrowText"	fsn:"plain"
+EmptyZero	StrProperty	fsn:"EmptyZero"	fsnz:""
+EmptyOne	StrProperty	fsn:"EmptyOne"	fsn:""
+LatinHigh	NameProperty	fsn:"LatinHigh"	fsn:"\u00ff\u00fe\u00e9"
+WideName	NameProperty	fsn:"WideName"	fsw:"\u65e5\u672c\u8a9e"
+Ünicode.Key	IntProperty	fsw:"\u00dcnicode.Key"	int:5

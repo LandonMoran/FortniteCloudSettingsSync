@@ -1,0 +1,131 @@
+package com.fortnitecloudsync.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fortnitecloudsync.data.ProgressUiState
+import com.fortnitecloudsync.data.QuestLine
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import com.fortnitecloudsync.progress.AthenaProgress
+import com.fortnitecloudsync.progress.ProgressText
+import com.fortnitecloudsync.progress.QuestProgress
+import com.fortnitecloudsync.progress.QuestTextApi
+import com.fortnitecloudsync.progress.objectiveCount
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The Progress tab.
+ *
+ * One QueryProfile read on athena gives the level, the XP and every quest. The
+ * quest words come from fn-api.cc one row at a time, and are kept for the
+ * session. Nothing here writes, and nothing says how much XP is left.
+ */
+class ProgressViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val _state = MutableStateFlow(ProgressUiState())
+    val state: StateFlow<ProgressUiState> = _state.asStateFlow()
+
+    private val transport = UrlConnectionTransport()
+    private val text = QuestTextApi(transport)
+    private var progress: AthenaProgress? = null
+    private var noticeSeq = 0L
+
+    private fun speak(sentence: String) {
+        noticeSeq += 1
+        _state.value = _state.value.copy(notice = sentence, noticeId = noticeSeq)
+    }
+
+    private fun token(): String? {
+        val epic = Session.epicToken()
+        if (epic.isNullOrBlank()) {
+            speak(Session.lastFailureSentence() ?: "Please sign in again.")
+            return null
+        }
+        return epic
+    }
+
+    fun load() {
+        if (_state.value.loaded || _state.value.busy) return
+        refresh()
+    }
+
+    fun refresh() {
+        val account = Session.accountId() ?: run {
+            speak("Please sign in again.")
+            return
+        }
+        _state.value = _state.value.copy(busy = true)
+        viewModelScope.launch {
+            val bearer = withContext(Dispatchers.IO) { token() }
+            if (bearer == null) {
+                _state.value = _state.value.copy(busy = false)
+                return@launch
+            }
+            val fresh = withContext(Dispatchers.IO) { AthenaQuery.read(transport, bearer, account) }
+            if (fresh == null) {
+                _state.value = _state.value.copy(busy = false)
+                speak("Your progress could not be read. Check your connection.")
+                return@launch
+            }
+            progress = fresh
+            _state.value = _state.value.copy(
+                loaded = true,
+                busy = false,
+                levelText = fresh.level?.let { ProgressText.level(it) }.orEmpty(),
+                xpText = fresh.xp?.let { ProgressText.xp(it) }.orEmpty(),
+                accountLevelText = fresh.accountLevel?.let { ProgressText.accountLevel(it) }.orEmpty(),
+                seasonText = fresh.seasonNumber?.let { ProgressText.season(it) }.orEmpty(),
+                winsText = fresh.seasonWins?.let { ProgressText.wins(it) }.orEmpty(),
+                quests = lines(fresh)
+            )
+        }
+    }
+
+    private fun lines(source: AthenaProgress): List<QuestLine> = source.orderedQuests().map { quest ->
+        val words = text.cached(quest.templateId)
+        QuestLine(
+            templateId = quest.templateId,
+            label = words?.name?.takeIf { it.isNotBlank() } ?: quest.templateId,
+            progressText = ProgressText.progress(quest.completed, quest.objectiveCount(words)),
+            claimed = quest.claimed,
+            description = words?.description.orEmpty(),
+            expiry = quest.expiry.orEmpty()
+        )
+    }
+
+    /** Read the words for one row, once. */
+    fun questText(templateId: String) {
+        if (text.cached(templateId) != null) return
+        val source = progress ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { text.fetch(templateId) }
+            _state.value = _state.value.copy(quests = lines(source))
+        }
+    }
+
+    /** Say the description and the expiry of the row he tapped. */
+    fun openQuest(templateId: String) {
+        val quest: QuestProgress? = quest(templateId)
+        val row = _state.value.quests.firstOrNull { it.templateId == templateId }
+        if (quest == null && row == null) {
+            speak("I could not find that quest.")
+            return
+        }
+        val words = text.cached(templateId)
+        val description = words?.description.orEmpty().ifBlank {
+            "$templateId. No description could be read."
+        }
+        val expiry = quest?.expiry.orEmpty().ifBlank { row?.expiry.orEmpty() }
+        speak(if (expiry.isBlank()) description else "$description Expires $expiry.")
+    }
+
+    /** One quest, for a caller that already holds the profile. */
+    fun quest(templateId: String): QuestProgress? =
+        progress?.quests?.firstOrNull { it.templateId == templateId }
+}

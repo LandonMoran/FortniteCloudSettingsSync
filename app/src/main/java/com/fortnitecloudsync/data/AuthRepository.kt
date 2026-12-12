@@ -1,46 +1,56 @@
 package com.fortnitecloudsync.data
 
-import com.fortnitecloudsync.data.python.PythonBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Authentication repository backed by the embedded Python module.
+// Authentication repository backed by the epic-auth module and the saved session.
+//
+// The access token is read from [Session] every time, so a renewal that happened
+// in the background is used by the next call. The refresh token lives in
+// app-private storage, never in this class and never in the repository.
 class AuthRepository {
 
-    var accessToken: String? = null
-        private set
-    var accountId: String? = null
-        private set
-    var refreshToken: String? = null
-        private set
+    val accessToken: String?
+        get() = Session.epicToken()
+
+    val accountId: String?
+        get() = Session.accountId()
+
+    val refreshToken: String?
+        get() = null
 
     val isAuthenticated: Boolean
-        get() = accessToken != null && accountId != null
+        get() = Session.hasSignIn()
+
+    /** True when the saved sign-in still works. No browser, no code. */
+    fun restoreSession(): Boolean = Session.restore()
 
     fun clearSession() {
-        PythonBackend.clearSession()
-        accessToken = null
-        accountId = null
-        refreshToken = null
+        Session.signOut()
+        AppBackend.clearSession()
     }
 
-    fun getAuthorizationUrl(): String = PythonBackend.getAuthorizationUrl()
+    fun getAuthorizationUrl(): String = AppBackend.getAuthorizationUrl()
 
     suspend fun extractCode(input: String): String? = withContext(Dispatchers.Default) {
-        PythonBackend.extractCodeFromInput(input)
+        AppBackend.extractCodeFromInput(input)
     }
 
-    // The token request is one blocking call into Python: it returns when Epic answers,
-    // and not at all when the connection stalls. Callers run it on their own thread and
-    // give it a time limit, because a coroutine timeout cannot stop a blocked call.
+    // The token request is one blocking call: it returns when Epic answers, and not at all
+    // when the connection stalls. Callers run it on their own thread and give it a time
+    // limit, because a coroutine timeout cannot stop a blocked call.
     fun exchangeCodeNow(code: String): Result<String> {
         return try {
-            val result = PythonBackend.exchangeCodeLogin(code)
+            val result = AppBackend.exchangeCodeLogin(code)
 
             if (result.success && result.accessToken != null && result.accountId != null) {
-                accessToken = result.accessToken
-                accountId = result.accountId
-                refreshToken = result.refreshToken
+                Session.saveSignIn(
+                    accessToken = result.accessToken,
+                    refreshToken = result.refreshToken,
+                    accountId = result.accountId,
+                    expiresInSeconds = result.expiresInSeconds,
+                    refreshExpiresInSeconds = result.refreshExpiresInSeconds
+                )
                 Result.success(result.message)
             } else {
                 Result.failure(Exception(result.message.ifBlank { "Authentication failed" }))
@@ -53,7 +63,7 @@ class AuthRepository {
 
     suspend fun verifyToken(): Boolean = withContext(Dispatchers.IO) {
         try {
-            accessToken != null && PythonBackend.verifyToken()
+            accessToken != null && AppBackend.verifyToken()
         } catch (_: Exception) {
             false
         }

@@ -1,0 +1,343 @@
+package com.fortnitecloudsync.ui
+
+import android.app.Application
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.eosparties.EosPartyApi
+import com.fortnitecloudsync.eosparties.Friend
+import com.fortnitecloudsync.eosparties.FriendRequest
+import com.fortnitecloudsync.eosparties.Friends
+import com.fortnitecloudsync.eosparties.PartyException
+import com.fortnitecloudsync.eosparties.RequestToJoinParty
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What the two extra Party buttons know right now. */
+data class PartyExtrasState(
+    val busy: Boolean = false,
+    val query: String = "",
+    val found: List<Friend> = emptyList(),
+    val searched: Boolean = false,
+    val requests: List<FriendRequest> = emptyList(),
+    val requestsRead: Boolean = false,
+    val notice: String = ""
+)
+
+/**
+ * The two party calls that had no screen: ask to join a friend's party, and read
+ * the friend requests the friends summary already carries.
+ *
+ * The friends summary is one read for both lists. Requesting to join goes to the
+ * player, not to a party id, exactly as `RequestToJoinParty.send` sends it.
+ * Accepting a friend request has no proven call in this repository, so there is
+ * no button for it and the dialog says where to accept it.
+ */
+class PartyExtrasViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val _state = MutableStateFlow(PartyExtrasState())
+    val state: StateFlow<PartyExtrasState> = _state.asStateFlow()
+
+    private val transport = UrlConnectionTransport()
+
+    private fun speak(sentence: String) {
+        _state.value = _state.value.copy(notice = sentence)
+    }
+
+    fun query(text: String) {
+        _state.value = _state.value.copy(query = text)
+    }
+
+    /** Find a friend by name. Only this button reads the friend list. */
+    fun search() {
+        val wanted = _state.value.query.trim()
+        if (wanted.isEmpty()) {
+            _state.value = _state.value.copy(found = emptyList(), searched = false, notice = "")
+            return
+        }
+        if (_state.value.busy) return
+        _state.value = _state.value.copy(busy = true, notice = "")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    Friends(transport, { Session.partyToken() }, accountId()).search(wanted)
+                }
+            }
+            _state.value = _state.value.copy(busy = false, searched = true)
+            result.onSuccess { friends ->
+                _state.value = _state.value.copy(found = friends)
+                if (friends.isEmpty()) speak("No friend matches \"$wanted\".")
+            }
+            result.onFailure { error ->
+                _state.value = _state.value.copy(found = emptyList())
+                speak(sentence(error, "your friends"))
+            }
+        }
+    }
+
+    /** Ask to join one friend's party. */
+    fun ask(friend: Friend) {
+        if (_state.value.busy) return
+        _state.value = _state.value.copy(busy = true, notice = "")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val account = accountId()
+                    val token = Session.partyToken()
+                        ?: throw PartyException.fromMessage(
+                            "the request to join",
+                            null,
+                            Session.lastFailureSentence() ?: "Please sign in again."
+                        )
+                    RequestToJoinParty(EosPartyApi(transport, { token }, account))
+                        .send(friend.accountId)
+                }
+            }
+            _state.value = _state.value.copy(busy = false)
+            result.onSuccess {
+                speak("You asked to join ${friend.displayName}.")
+            }
+            result.onFailure { error ->
+                speak(joinSentence(error, friend.displayName))
+            }
+        }
+    }
+
+    /** Read the friend requests. The same summary read as the friend list. */
+    fun loadRequests() {
+        if (_state.value.busy) return
+        _state.value = _state.value.copy(busy = true, notice = "")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    Friends(transport, { Session.partyToken() }, accountId()).requests()
+                }
+            }
+            _state.value = _state.value.copy(busy = false, requestsRead = true)
+            result.onSuccess { requests ->
+                _state.value = _state.value.copy(requests = requests)
+                speak(
+                    when (requests.size) {
+                        0 -> "No friend requests."
+                        1 -> "One friend request."
+                        else -> "${requests.size} friend requests."
+                    }
+                )
+            }
+            result.onFailure { error ->
+                _state.value = _state.value.copy(requests = emptyList())
+                speak(sentence(error, "your friend requests"))
+            }
+        }
+    }
+
+    private fun accountId(): String =
+        Session.accountId() ?: throw PartyException.fromMessage(
+            "reading your friends",
+            null,
+            "Please sign in again."
+        )
+
+    private fun joinSentence(error: Throwable, name: String): String {
+        val party = error as? PartyException
+        return when {
+            party?.status == 404 -> "$name is not in a party that you can join."
+            party?.status == 409 -> "You already asked to join $name."
+            party != null -> party.speakable
+            else -> "I could not send the request to join. Check your connection."
+        }
+    }
+
+    private fun sentence(error: Throwable, what: String): String {
+        val party = error as? PartyException
+        return party?.speakable ?: "I could not read $what. Check your connection."
+    }
+}
+
+/**
+ * Two plain buttons on the Party tab. One asks to join a friend; the other reads
+ * the friend requests. Each opens its own dialog, so the tab stays short.
+ */
+@Composable
+internal fun PartyExtrasBar() {
+    val viewModel: PartyExtrasViewModel = viewModel()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var asking by remember { mutableStateOf(false) }
+    var requests by remember { mutableStateOf(false) }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        OutlinedButton(
+            onClick = { asking = true },
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = "Ask to join a friend's party" }
+        ) { Text("Ask to join") }
+        OutlinedButton(
+            onClick = {
+                requests = true
+                viewModel.loadRequests()
+            },
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = "Read your friend requests" }
+        ) { Text("Friend requests") }
+    }
+
+    if (asking) {
+        AskToJoinDialog(
+            state = state,
+            onQuery = viewModel::query,
+            onSearch = viewModel::search,
+            onAsk = viewModel::ask,
+            onClose = { asking = false }
+        )
+    }
+    if (requests) {
+        FriendRequestsDialog(
+            state = state,
+            onClose = { requests = false }
+        )
+    }
+}
+
+@Composable
+private fun AskToJoinDialog(
+    state: PartyExtrasState,
+    onQuery: (String) -> Unit,
+    onSearch: () -> Unit,
+    onAsk: (Friend) -> Unit,
+    onClose: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Ask to join a friend") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = onQuery,
+                    label = { Text("Friend's name") },
+                    singleLine = true,
+                    modifier = Modifier.semantics { contentDescription = "Friend's name" }
+                )
+                Button(
+                    onClick = onSearch,
+                    enabled = !state.busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Search your friends" }
+                ) { Text(if (state.busy) "Searching" else "Search") }
+                state.found.forEach { friend ->
+                    Button(
+                        onClick = { onAsk(friend) },
+                        enabled = !state.busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = "Ask to join ${friend.displayName}'s party"
+                            }
+                    ) { Text("Ask to join ${friend.displayName}") }
+                }
+                if (!state.busy && state.searched && state.found.isEmpty()) {
+                    Text("No friend matches that name.", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.notice.isNotBlank()) {
+                    Text(
+                        state.notice,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { contentDescription = state.notice }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier.semantics { contentDescription = "Close the ask to join dialog" }
+            ) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+private fun FriendRequestsDialog(
+    state: PartyExtrasState,
+    onClose: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Friend requests") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.busy) {
+                    Text("Reading your friend requests.", style = MaterialTheme.typography.bodyMedium)
+                } else if (state.requests.isEmpty()) {
+                    Text("No friend requests.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    state.requests.forEach { request ->
+                        val name = request.displayName.ifBlank { "A player" }
+                        val line = "$name asks to be your friend."
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.semantics { contentDescription = line }
+                        )
+                    }
+                    Text(
+                        "Accept the request in Fortnite.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (state.notice.isNotBlank()) {
+                    Text(
+                        state.notice,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { contentDescription = state.notice }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier.semantics { contentDescription = "Close the friend requests dialog" }
+            ) { Text("Close") }
+        }
+    )
+}

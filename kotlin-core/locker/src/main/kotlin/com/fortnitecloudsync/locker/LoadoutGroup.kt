@@ -1,0 +1,127 @@
+package com.fortnitecloudsync.locker
+
+import com.fortnitecloudsync.eosparties.Json
+
+// One style choice on a slot. The game sends these as itemCustomizations:
+// a channel name and the tag picked on that channel.
+data class LockerVariant(val channelTag: String, val variantTag: String)
+
+// One slot in a schema, exactly as the service sends it.
+data class LockerSlot(
+    val slotTemplate: String,
+    val equippedItemId: String,
+    val customizations: List<LockerVariant>
+) {
+    val isEmpty: Boolean get() = equippedItemId.isBlank()
+
+    /** The same slot holding a new item, with no styles carried over. */
+    fun withItem(templateId: String): LockerSlot = copy(equippedItemId = templateId, customizations = emptyList())
+
+    /** The same slot with the styles he picked. */
+    fun withStyles(variants: List<LockerVariant>): LockerSlot = copy(customizations = variants)
+}
+
+/**
+ * The active loadout group: one slot list per schema.
+ *
+ * The Emotes and Wraps schemas are absent until something writes them. When a
+ * schema is absent the group answers with the empty slots of that kind, so the
+ * screen still shows six emote rows and seven wrap rows.
+ */
+class LockerGroup(val schemas: Map<String, List<LockerSlot>>) {
+
+    fun slotsFor(kind: LockerSlotKind): List<LockerSlot> =
+        schemas[kind.schema] ?: kind.slots.map { LockerSlot(it, "", emptyList()) }
+
+    fun equipped(kind: LockerSlotKind, row: Int): String =
+        slotsFor(kind).firstOrNull { it.slotTemplate == kind.slotTemplate(row) }?.equippedItemId.orEmpty()
+
+    /** The whole slot list with one row changed. Every other slot is kept as it was. */
+    fun changing(
+        kind: LockerSlotKind,
+        row: Int,
+        templateId: String,
+        customizations: List<LockerVariant>
+    ): List<LockerSlot> {
+        val template = kind.slotTemplate(row)
+        val current = slotsFor(kind).toMutableList()
+        val at = current.indexOfFirst { it.slotTemplate == template }
+        val changed = LockerSlot(template, templateId, customizations)
+        if (at >= 0) current[at] = changed else current.add(changed)
+        return current
+    }
+
+    fun withSchema(kind: LockerSlotKind, slots: List<LockerSlot>): LockerGroup =
+        LockerGroup(schemas + (kind.schema to slots))
+
+    companion object {
+        val EMPTY = LockerGroup(emptyMap())
+
+        /** Read GET /active-loadout-group. A body with no loadouts is an empty group. */
+        fun parse(text: String): LockerGroup {
+            val root = runCatching { Json.mapOrNull(Json.parse(text)) }.getOrNull() ?: return EMPTY
+            val loadouts = Json.mapOrNull(root["loadouts"]) ?: return EMPTY
+            val schemas = LinkedHashMap<String, List<LockerSlot>>()
+            for ((schema, raw) in loadouts) {
+                val loadout = Json.mapOrNull(raw) ?: continue
+                schemas[schema] = Json.listOrNull(loadout["loadoutSlots"]).orEmpty().mapNotNull { item ->
+                    val slot = Json.mapOrNull(item) ?: return@mapNotNull null
+                    val template = Json.text(slot["slotTemplate"]).orEmpty()
+                    if (template.isBlank()) return@mapNotNull null
+                    LockerSlot(
+                        slotTemplate = template,
+                        equippedItemId = Json.text(slot["equippedItemId"]).orEmpty(),
+                        customizations = Json.listOrNull(slot["itemCustomizations"]).orEmpty().mapNotNull { entry ->
+                            val variant = Json.mapOrNull(entry) ?: return@mapNotNull null
+                            val channel = Json.text(variant["channelTag"]).orEmpty()
+                            if (channel.isBlank()) return@mapNotNull null
+                            LockerVariant(channel, Json.text(variant["variantTag"]).orEmpty())
+                        }
+                    )
+                }
+            }
+            return LockerGroup(schemas)
+        }
+
+        /**
+         * The PUT body for one schema. The service replaces that schema whole, so
+         * every slot he keeps goes in the list.
+         */
+        fun writeBody(schema: String, slots: List<LockerSlot>): String = Json.write(
+            linkedMapOf<String, Any?>(
+                "loadouts" to linkedMapOf<String, Any?>(
+                    schema to linkedMapOf<String, Any?>(
+                        "loadoutSlots" to slotMaps(slots),
+                        "shuffleType" to "DISABLED"
+                    )
+                )
+            )
+        )
+
+        private fun slotMaps(slots: List<LockerSlot>): List<Map<String, Any?>> = slots.map { slot ->
+            linkedMapOf<String, Any?>(
+                "slotTemplate" to slot.slotTemplate,
+                "equippedItemId" to slot.equippedItemId,
+                "itemCustomizations" to slot.customizations.map { variant ->
+                    linkedMapOf<String, Any?>(
+                        "channelTag" to variant.channelTag,
+                        "variantTag" to variant.variantTag
+                    )
+                }
+            )
+        }
+    }
+
+    /**
+     * The whole group as JSON, for the backup this app keeps before it writes. A
+     * backup is not a request body: it has no `shuffleType`, and the service never
+     * sees it.
+     */
+    fun snapshot(): String = Json.write(
+        linkedMapOf<String, Any?>(
+            "loadouts" to schemas.mapValues { (_, slots) ->
+                linkedMapOf<String, Any?>("loadoutSlots" to slotMaps(slots))
+            }
+        )
+    )
+}

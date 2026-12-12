@@ -1,0 +1,11 @@
+POST /api/content/v2/launch/link/playlist_nobuildbr_solo HTTP/1.1
+Host: content-service.bfda.live.use1a.on.epicgames.com
+Authorization: bearer PARITY_TOKEN
+Content-Type: application/json
+User-Agent: python-requests/2.34.2
+Accept: */*
+Accept-Encoding: gzip, deflate
+Connection: keep-alive
+Content-Length: 2
+
+{}

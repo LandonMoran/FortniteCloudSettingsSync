@@ -1,0 +1,195 @@
+package com.fortnitecloudsync.progress
+
+import com.fortnitecloudsync.eosparties.Json
+import java.util.Locale
+
+// One quest in the athena profile.
+//
+// The profile keeps a quest as an ordinary item whose templateId starts
+// `Quest:`. Its state and its progress are in the item's attributes:
+// `quest_state`, one `completion_<objectiveId>` per objective, the
+// `challenge_bundle_id` (the GUID of a ChallengeBundle item, never a template
+// id), `bucket` and `expiry_time`.
+data class QuestProgress(
+    val templateId: String,
+    val itemId: String,
+    val state: String,
+    /** objectiveId -> the number Epic stored as `completion_<objectiveId>`. */
+    val completions: Map<String, Int>,
+    val bundleGuid: String?,
+    val bucket: String?,
+    val expiry: String?
+) {
+    /** Every completion value added up. */
+    val completed: Int get() = completions.values.sum()
+
+    val claimed: Boolean get() = state.equals("Claimed", ignoreCase = true)
+
+    val active: Boolean get() = state.equals("Active", ignoreCase = true)
+
+    /** The bundle item this quest belongs to, when the profile holds that item. */
+    fun bundleTemplate(bundles: Map<String, String>): String? =
+        bundleGuid?.let { bundles[it] }
+}
+
+// One season asset item in the athena profile, such as
+// `AthenaSeason:athenaseason44` or `AthenaSeason:junoseason08pass_seasonasset`.
+data class SeasonItem(
+    val templateId: String,
+    val itemId: String,
+    val level: Int?,
+    val seasonTotal: Int?,
+    val purchasedOffers: List<String>
+) {
+    val levelText: String get() = level?.let { "level $it" } ?: "level not shown"
+}
+
+/**
+ * The athena profile, for the Progress screen: the season level and XP, the
+ * account level, the season number and the quests.
+ *
+ * The XP here is XP inside the current level, not a season total. The profile
+ * carries nothing about the next level, so nothing about it is said.
+ */
+class AthenaProgress(
+    val level: Int?,
+    val xp: Int?,
+    val accountLevel: Int?,
+    val seasonNumber: Int?,
+    val seasonWins: Int?,
+    /** The tracked quests, as item GUIDs, in the profile's own order. */
+    val trackedQuests: List<String>,
+    val quests: List<QuestProgress>,
+    /** ChallengeBundle GUID -> its template id, joined inside the same profile. */
+    val bundles: Map<String, String>,
+    val seasonItems: List<SeasonItem>
+) {
+
+    /** The tracked quests first, then active by expiry, then everything else. */
+    fun orderedQuests(): List<QuestProgress> {
+        val tracked = trackedQuests.mapNotNull { guid -> quests.firstOrNull { it.itemId == guid } }
+        val trackedIds = tracked.map { it.templateId }.toSet()
+        val rest = quests.filter { it.templateId !in trackedIds }
+        val activeTimed = rest
+            .filter { it.active && !it.expiry.isNullOrBlank() }
+            .sortedBy { it.expiry }
+        val activeOpen = rest.filter { it.active && it.expiry.isNullOrBlank() }
+        val others = rest.filter { !it.active }
+        return tracked + activeTimed + activeOpen + others
+    }
+
+    /** The season asset for the battle pass, when the profile holds it. */
+    fun battlePassItem(): SeasonItem? =
+        seasonItems.firstOrNull { it.templateId.contains(BATTLE_PASS_TEMPLATE, ignoreCase = true) }
+
+    companion object {
+        const val BATTLE_PASS_TEMPLATE = "athenaseason44"
+        const val QUEST_PREFIX = "Quest:"
+        const val BUNDLE_PREFIX = "ChallengeBundle:"
+        const val SEASON_PREFIX = "AthenaSeason:"
+
+        /** Read a QueryProfile answer on athena. */
+        fun parse(text: String): AthenaProgress? {
+            val root = runCatching { Json.mapOrNull(Json.parse(text)) }.getOrNull() ?: return null
+            val profile = Json.listOrNull(root["profileChanges"]).orEmpty()
+                .mapNotNull { Json.mapOrNull(it) }
+                .mapNotNull { change -> Json.mapOrNull(change["profile"]) }
+                .firstOrNull() ?: return null
+
+            val stats = Json.mapOrNull(profile["stats"])
+            val attributes = stats?.let { Json.mapOrNull(it["attributes"]) }.orEmpty()
+            val season = Json.mapOrNull(attributes["season"])
+
+            val quests = ArrayList<QuestProgress>()
+            val bundles = LinkedHashMap<String, String>()
+            val seasonItems = ArrayList<SeasonItem>()
+
+            for ((guid, raw) in Json.mapOrNull(profile["items"]).orEmpty()) {
+                val item = Json.mapOrNull(raw) ?: continue
+                val templateId = Json.text(item["templateId"]) ?: continue
+                val itemAttributes = Json.mapOrNull(item["attributes"]).orEmpty()
+                val itemId = Json.text(item["itemId"]).orEmpty().ifBlank { guid }
+
+                when {
+                    templateId.startsWith(QUEST_PREFIX) -> quests.add(
+                        QuestProgress(
+                            templateId = templateId,
+                            itemId = itemId,
+                            state = Json.text(itemAttributes["quest_state"]).orEmpty(),
+                            completions = completionsIn(itemAttributes),
+                            bundleGuid = Json.text(itemAttributes["challenge_bundle_id"]),
+                            bucket = Json.text(itemAttributes["bucket"]),
+                            expiry = Json.text(itemAttributes["expiry_time"])
+                        )
+                    )
+
+                    templateId.startsWith(BUNDLE_PREFIX) -> bundles[guid] = templateId
+                    templateId.startsWith(SEASON_PREFIX) -> seasonItems.add(
+                        SeasonItem(
+                            templateId = templateId,
+                            itemId = itemId,
+                            level = Numbers.int(itemAttributes["level"]),
+                            seasonTotal = Numbers.int(itemAttributes["currency_season_total"]),
+                            purchasedOffers = Json.listOrNull(itemAttributes["purchased_offers"])
+                                .orEmpty()
+                                .mapNotNull { offer -> Json.mapOrNull(offer)?.let { Json.text(it["offerId"]) } }
+                        )
+                    )
+                }
+            }
+
+            return AthenaProgress(
+                level = Numbers.int(attributes["level"]),
+                xp = Numbers.int(attributes["xp"]),
+                accountLevel = Numbers.int(attributes["accountLevel"]),
+                seasonNumber = Numbers.int(attributes["season_num"]),
+                seasonWins = season?.let { Numbers.int(it["numWins"]) },
+                trackedQuests = Json.listOrNull(attributes["tracked_quests"]).orEmpty()
+                    .mapNotNull { Json.text(it) },
+                quests = quests,
+                bundles = bundles,
+                seasonItems = seasonItems
+            )
+        }
+
+        /** Every `completion_<objectiveId>` attribute, with its objective id. */
+        fun completionsIn(itemAttributes: Map<String, Any?>): Map<String, Int> {
+            val out = LinkedHashMap<String, Int>()
+            for ((key, value) in itemAttributes) {
+                if (!key.startsWith("completion_")) continue
+                val amount = Numbers.int(value) ?: continue
+                out[key.removePrefix("completion_")] = amount
+            }
+            return out
+        }
+    }
+}
+
+/** Every line the Progress screen says. One place, so the tests can read them. */
+object ProgressText {
+    fun level(value: Int): String = "Level $value"
+
+    fun xp(value: Int): String = "${grouped(value)} XP"
+
+    fun accountLevel(value: Int): String = "Account level ${grouped(value)}"
+
+    fun season(value: Int): String = "Season $value"
+
+    fun wins(value: Int): String = "Wins this season: $value"
+
+    /** `3` completions of `1` -> `3 of 1`. The two numbers are Epic's own. */
+    fun progress(completed: Int, count: Int): String = "$completed of $count"
+
+    fun grouped(value: Int): String = String.format(Locale.US, "%,d", value)
+}
+
+// The JSON reader answers whole numbers as Long, so one place turns them into Int.
+internal object Numbers {
+    fun int(value: Any?): Int? = when (value) {
+        is Long -> value.toInt()
+        is Int -> value
+        is Double -> value.toInt()
+        is String -> value.trim().toIntOrNull()
+        else -> null
+    }
+}

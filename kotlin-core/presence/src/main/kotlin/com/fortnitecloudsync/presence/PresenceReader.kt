@@ -1,0 +1,76 @@
+package com.fortnitecloudsync.presence
+
+/** What the reading used: the REST route, or nothing. */
+enum class PresenceSource {
+    REST,
+    NONE
+}
+
+/**
+ * The result of one presence read. [playersLeft] is null when no number could be
+ * read; [note] is a short English reason for the log, never spoken and never
+ * shown as a number.
+ */
+data class PresenceReading(
+    val accountId: String,
+    val playersLeft: Int?,
+    val source: PresenceSource,
+    val note: String = ""
+) {
+    /** The one sentence for the screen, or null when there is no number. */
+    val spoken: String? get() = PlayersLeftSpeech.line(playersLeft)
+
+    companion object {
+        fun unavailable(accountId: String, note: String) =
+            PresenceReading(accountId, null, PresenceSource.NONE, note)
+    }
+}
+
+/**
+ * Reads his own presence from the one route that works.
+ *
+ * The socket route is gone. `wss://connect.epicgames.dev` never delivered
+ * presence, and the REST read answers 200 with the scope the
+ * `egs-desktop-mac` client gets.
+ *
+ * A refusal from Epic is reported as no number, not as a guessed count. The note
+ * carries the status for the log so he can copy the reason.
+ */
+class PresenceReader(
+    private val rest: PresenceRest,
+    private val accountId: String,
+    /** The live presence token. It refreshes itself when it is close to expiry. */
+    private val presenceToken: () -> String
+) {
+
+    fun read(): PresenceReading {
+        val token = try {
+            presenceToken()
+        } catch (e: PresenceException) {
+            return PresenceReading.unavailable(accountId, e.spoken)
+        }
+
+        return try {
+            val answer = rest.read(token, accountId)
+            if (!answer.isUsable) {
+                return PresenceReading.unavailable(accountId, "REST refused with ${answer.status}")
+            }
+            val record = answer.record
+                ?: return PresenceReading(accountId, null, PresenceSource.REST, "the answer has no self record")
+            PresenceReading(
+                accountId = accountId,
+                playersLeft = record.playersLeft,
+                source = PresenceSource.REST,
+                note = when {
+                    !record.namespaceMatched -> "the record has no Fortnite namespace"
+                    record.playersLeft == null -> "the record has no players-left prop"
+                    else -> ""
+                }
+            )
+        } catch (e: PresenceException) {
+            PresenceReading.unavailable(accountId, e.spoken)
+        } catch (e: Exception) {
+            PresenceReading.unavailable(accountId, "the REST read failed")
+        }
+    }
+}

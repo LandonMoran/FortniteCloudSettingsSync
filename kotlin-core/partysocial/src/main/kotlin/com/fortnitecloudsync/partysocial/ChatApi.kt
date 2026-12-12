@@ -1,0 +1,57 @@
+package com.fortnitecloudsync.partysocial
+
+import com.fortnitecloudsync.eosparties.EpicUserAgent
+import com.fortnitecloudsync.eosparties.PartyRequest
+import com.fortnitecloudsync.eosparties.PartyResponse
+import com.fortnitecloudsync.eosparties.PartyTransport
+import java.util.UUID
+
+// The chat service, as FA11y calls it (lib/utilities/epic_chat.py):
+// https://api.epicgames.dev/epic/chat/v1/public/_ plus a path.
+//
+// Only one call type is here: send a request and answer with what came back. The
+// status checks belong to the caller, because a 404, a 409 and a 429 all mean
+// different things in chat.
+class ChatApi(
+    private val transport: PartyTransport,
+    // The EAS token, from EasToken.validToken.
+    private val accessToken: () -> String?,
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val newCorrelationId: () -> String = { UUID.randomUUID().toString() },
+    // The same user agent as every other Epic call the app makes.
+    private val userAgent: String = EpicUserAgent.VALUE
+) {
+
+    fun call(method: String, path: String, body: String? = null): PartyResponse =
+        callUrl(method, baseUrl + path, body)
+
+    // The same call with a full address, for the two chat routes that do not sit
+    // under the shared base: the whisper, which names the deployment.
+    fun callUrl(method: String, url: String, body: String? = null): PartyResponse {
+        val token = accessToken()
+        if (token.isNullOrBlank()) {
+            throw ChatException(null, "You are not signed in, so I cannot read your messages.")
+        }
+        val request = PartyRequest(
+            method = method,
+            url = url,
+            headers = buildMap {
+                put("Authorization", "Bearer $token")
+                put("Accept", "application/json")
+                put("X-Epic-Correlation-ID", newCorrelationId())
+                put("User-Agent", userAgent)
+                if (body != null) put("Content-Type", "application/json")
+            },
+            body = body
+        )
+        return try {
+            transport.send(request)
+        } catch (e: Exception) {
+            throw ChatException(null, "I could not reach Epic. Try again in a moment.")
+        }
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://api.epicgames.dev/epic/chat/v1/public/_"
+    }
+}

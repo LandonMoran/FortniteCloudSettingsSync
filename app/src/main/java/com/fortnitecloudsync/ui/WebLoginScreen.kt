@@ -42,7 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.fortnitecloudsync.data.python.PythonBackend
+import com.fortnitecloudsync.data.AppBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,9 +64,9 @@ private const val JS_READ_PAGE = "(function(){" +
  * browser is signed in to Fortnite's own sign-in; when it is not, the app goes back to the
  * sign-in page and says so.
  *
- * All of the page reading is done by the embedded Python backend
- * (`epic_signin_backend.read_page`, which is FA11y's code), so this screen only loads URLs
- * and passes page text along. The code is never written to the log.
+ * All of the page reading is done by the `epic-auth` module (`EpicSigninBackend.readPage`,
+ * which is FA11y's code), so this screen only loads URLs and passes page text along. The code
+ * is never written to the log.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
@@ -135,7 +135,7 @@ fun WebLoginScreen(
                             scope.launch {
                                 val step = try {
                                     withContext(Dispatchers.IO) {
-                                        PythonBackend.readSignInPage(url ?: "", text, source)
+                                        AppBackend.readSignInPage(url ?: "", text, source)
                                     }
                                 } catch (e: Exception) {
                                     onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
@@ -222,10 +222,10 @@ fun WebLoginScreen(
     LaunchedEffect(Unit) {
         onLog("🌐 In-app sign-in opened; loading Epic's sign-in page…")
         val urls = try {
-            withContext(Dispatchers.IO) { PythonBackend.signInStart() }
+            withContext(Dispatchers.IO) { AppBackend.signInStart() }
         } catch (e: Exception) {
             onLog("❌ Sign-in backend error: ${e.message ?: "unknown error"}")
-            banner = "The embedded Python backend did not start. Try reinstalling the app."
+            banner = "The app settings reader did not start. Try reinstalling the app."
             showRetry = true
             return@LaunchedEffect
         }
@@ -278,7 +278,7 @@ fun WebLoginScreen(
                                 onRetry()
                                 scope.launch {
                                     runCatching {
-                                        withContext(Dispatchers.IO) { PythonBackend.resetSignIn() }
+                                        withContext(Dispatchers.IO) { AppBackend.resetSignIn() }
                                     }
                                     if (loginUrl.isNotBlank()) webView.loadUrl(loginUrl)
                                 }

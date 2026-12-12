@@ -1,0 +1,5 @@
+POST https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token
+Authorization: basic Yzg1ZjRjNjIzOGIwNGQzMzk5YmMwMDgwZTgzYjgzZmI6Yjc3NGUyMDctNmE0Ni00MjM4LWFlNzAtMWRjZDQ5YjE2MWQ3
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=exchange_code&exchange_code=exchange-code-1

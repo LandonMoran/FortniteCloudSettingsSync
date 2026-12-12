@@ -2,7 +2,6 @@ package com.fortnitecloudsync.data
 
 import android.util.Log
 import com.fortnitecloudsync.data.model.CloudFile
-import com.fortnitecloudsync.data.python.PythonBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.regex.Pattern
@@ -29,11 +28,14 @@ class CloudStorageRepository(private val auth: AuthRepository) {
         return true
     }
 
+    private fun token(): String = auth.accessToken ?: ""
+    private fun account(): String = auth.accountId ?: ""
+
     suspend fun listFiles(filterRestricted: Boolean = true): Result<Pair<List<CloudFile>, Int>> =
         withContext(Dispatchers.IO) {
             if (!auth.isAuthenticated) return@withContext Result.failure(Exception("Authentication required"))
             try {
-                val result = PythonBackend.listFiles(filterRestricted)
+                val result = AppBackend.listFiles(token(), account(), filterRestricted)
                 Log.d(TAG, result.message)
                 if (result.success) {
                     Result.success(result.files to result.filteredCount)
@@ -50,7 +52,7 @@ class CloudStorageRepository(private val auth: AuthRepository) {
         if (!auth.isAuthenticated) return@withContext Result.failure(Exception("Authentication required"))
         if (!isFileAllowed(filename)) return@withContext Result.failure(Exception("File is restricted"))
         try {
-            Result.success(PythonBackend.downloadFile(filename))
+            Result.success(AppBackend.downloadFile(token(), account(), filename))
         } catch (e: Exception) {
             Log.e(TAG, "Download exception", e)
             Result.failure(Exception("Network error: ${e.message ?: "Unknown error"}"))
@@ -62,7 +64,7 @@ class CloudStorageRepository(private val auth: AuthRepository) {
             if (!auth.isAuthenticated) return@withContext Result.failure(Exception("Authentication required"))
             if (!isFileAllowed(filename)) return@withContext Result.failure(Exception("File is restricted"))
             try {
-                Result.success(PythonBackend.uploadFile(filename, data))
+                Result.success(AppBackend.uploadFile(token(), account(), filename, data))
             } catch (e: Exception) {
                 Log.e(TAG, "Upload exception", e)
                 Result.failure(Exception("Network error: ${e.message ?: "Unknown error"}"))
@@ -73,7 +75,7 @@ class CloudStorageRepository(private val auth: AuthRepository) {
         if (!auth.isAuthenticated) return@withContext Result.failure(Exception("Authentication required"))
         if (!isFileAllowed(filename)) return@withContext Result.failure(Exception("File is restricted"))
         try {
-            Result.success(PythonBackend.deleteFile(filename))
+            Result.success(AppBackend.deleteFile(token(), account(), filename))
         } catch (e: Exception) {
             Log.e(TAG, "Delete exception", e)
             Result.failure(Exception("Network error: ${e.message ?: "Unknown error"}"))
@@ -82,7 +84,7 @@ class CloudStorageRepository(private val auth: AuthRepository) {
 
     // Pure-Kotlin formatting (matches the Python format_size output). This is called
     // from Compose during composition for every file row, so it must not block the UI
-    // thread with a synchronous Chaquopy/Python interop call.
+    // thread.
     fun formatSize(bytes: Long): String = when {
         bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
         bytes >= 1024 -> "%.1f KB".format(bytes / 1024.0)

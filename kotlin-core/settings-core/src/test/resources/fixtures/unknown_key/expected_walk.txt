@@ -1,0 +1,7 @@
+LandonCustomSetting	StrProperty	fsn:"LandonCustomSetting"	fsn:"keep me"
+LandonCustomInt	IntProperty	fsn:"LandonCustomInt"	int:1234
+LandonCustomStruct/Inner	BoolProperty	fsn:"Inner"	bool:true
+LandonCustomStruct/Unknown	NameProperty	fsn:"Unknown"	fsn:"still here"
+LandonCustomEnum	EnumProperty(ELandonThing(/Script/FortniteGame),ByteProperty)	fsn:"LandonCustomEnum"	fsn:"ELandonThing::Second"
+LandonCustomArray	ArrayProperty(StrProperty)	fsn:"LandonCustomArray"	arr[fsn:"a",fsnz:""]
+LandonCustomMap	MapProperty(NameProperty,BoolProperty)	fsn:"LandonCustomMap"	map[]{fsn:"k"=>bool:true}

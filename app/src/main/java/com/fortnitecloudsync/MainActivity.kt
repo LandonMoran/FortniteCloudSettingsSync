@@ -1,26 +1,37 @@
 package com.fortnitecloudsync
 
-import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.fortnitecloudsync.ui.FilesScreen
+import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.LockerActions
+import com.fortnitecloudsync.data.PassesActions
+import com.fortnitecloudsync.data.ProgressActions
+import com.fortnitecloudsync.data.ShopActions
+import com.fortnitecloudsync.ui.LockerViewModel
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
-import com.fortnitecloudsync.ui.SettingsScreen
+import com.fortnitecloudsync.ui.PassesViewModel
+import com.fortnitecloudsync.ui.ProgressViewModel
+import com.fortnitecloudsync.ui.ShellActions
+import com.fortnitecloudsync.ui.ShellScreen
+import com.fortnitecloudsync.ui.ShopViewModel
 import com.fortnitecloudsync.ui.WebLoginScreen
 import com.fortnitecloudsync.ui.theme.FortniteCloudTheme
 
@@ -28,6 +39,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // The settings catalogue reads two JSON files from a folder, so copy them out of the APK's
+        // assets once and point the catalogue at the copy. This also sets up the saved session.
+        AppBackend.prepare(this)
+
+        val quickSwitch = intent?.action == ACTION_QUICK_SWITCH
 
         setContent {
             FortniteCloudTheme {
@@ -37,13 +54,16 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val viewModel: MainViewModel = viewModel()
                     val state by viewModel.state.collectAsStateWithLifecycle()
+                    val lockerViewModel: LockerViewModel = viewModel()
+                    val lockerState by lockerViewModel.state.collectAsStateWithLifecycle()
+                    val shopViewModel: ShopViewModel = viewModel()
+                    val shopState by shopViewModel.state.collectAsStateWithLifecycle()
+                    val progressViewModel: ProgressViewModel = viewModel()
+                    val progressState by progressViewModel.state.collectAsStateWithLifecycle()
+                    val passesViewModel: PassesViewModel = viewModel()
+                    val passesState by passesViewModel.state.collectAsStateWithLifecycle()
                     var showWebLogin by remember { mutableStateOf(false) }
-
-                    val uploadLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.OpenMultipleDocuments()
-                    ) { uris: List<Uri> ->
-                        if (uris.isNotEmpty()) viewModel.uploadFiles(this@MainActivity, uris)
-                    }
+                    var quickSwitchDone by remember { mutableStateOf(false) }
 
                     if (showWebLogin && !state.isAuthenticated) {
                         // The sign-in page stays on screen while the code is exchanged, so
@@ -65,33 +85,130 @@ class MainActivity : ComponentActivity() {
                             isLoading = state.isLoading,
                             statusMessages = state.statusMessages
                         )
-                    } else if (state.settingsLoaded) {
-                        BackHandler { viewModel.closeSettingsEditor() }
-                        SettingsScreen(
-                            state = state,
-                            onBack = { viewModel.closeSettingsEditor() },
-                            onApply = { settingId, value -> viewModel.applySetting(settingId, value) },
-                            onDiscard = { viewModel.discardSettings() },
-                            onSave = { viewModel.saveSettings(this@MainActivity) }
-                        )
                     } else {
-                        FilesScreen(
+                        // The home screen shortcut landed here.
+                        LaunchedEffect(quickSwitch, state.isAuthenticated) {
+                            if (quickSwitch && !quickSwitchDone) {
+                                quickSwitchDone = true
+                                viewModel.switchUsualMode()
+                            }
+                        }
+                        BackHandler(enabled = state.settingsLoaded) {
+                            viewModel.closeSettingsEditor()
+                        }
+                        ShellScreen(
                             state = state,
-                            onRefresh = { viewModel.refreshFiles() },
-                            onFilterToggle = { viewModel.toggleFilter(it) },
-                            onSelectFile = { viewModel.selectFile(it) },
-                            onDownload = { file -> viewModel.downloadFile(this@MainActivity, file) },
-                            onDownloadAll = { viewModel.downloadAllFiles(this@MainActivity) },
-                            onUpload = { uploadLauncher.launch(arrayOf("*/*")) },
-                            onEditSettings = { fileName -> viewModel.openSettingsEditor(fileName) },
-                            onDelete = { file -> viewModel.deleteFile(file) },
-                            onLogout = { viewModel.logout() },
-                            formatSize = { viewModel.formatFileSize(it) },
-                            formatDate = { viewModel.formatDate(it) }
+                            actions = ShellActions(
+                                selectTab = { tab -> viewModel.selectTab(tab) },
+                                refreshParty = { viewModel.refreshParty() },
+                                chooseMode = { mode -> viewModel.chooseMode(mode) },
+                                cancelModeChoice = { viewModel.cancelModeChoice() },
+                                chooseTeam = { team -> viewModel.chooseTeam(team) },
+                                confirmSwitch = { viewModel.confirmSwitch() },
+                                cancelSwitch = { viewModel.cancelSwitch() },
+                                search = { query -> viewModel.searchModes(query) },
+                                searchLive = { viewModel.searchLive() },
+                                switchResult = { result -> viewModel.switchToResult(result) },
+                                acceptInvite = { invite -> viewModel.acceptInvite(invite) },
+                                declineInvite = { invite -> viewModel.declineInvite(invite) },
+                                acceptRequest = { request -> viewModel.acceptJoinRequest(request) },
+                                declineRequest = { request -> viewModel.declineJoinRequest(request) },
+                                joinability = { open -> viewModel.setJoinability(open) },
+                                leaveParty = { viewModel.leaveParty() },
+                                promoteMember = { id, name -> viewModel.promoteMember(id, name) },
+                                kickMember = { id, name -> viewModel.kickMember(id, name) },
+                                friendQuery = { query -> viewModel.searchFriends(query) },
+                                inviteFriend = { friend -> viewModel.inviteFriend(friend) },
+                                openPartyChat = { viewModel.openPartyChat() },
+                                openWhisper = { friend -> viewModel.openWhisper(friend) },
+                                closeChat = { viewModel.closeChat() },
+                                chatDraft = { text -> viewModel.chatDraft(text) },
+                                sendChat = { viewModel.sendChat() },
+                                openSettings = { pane -> viewModel.openSettingsPane(pane) },
+                                editSettings = { viewModel.openSettingsEditor() },
+                                backFromSettings = { viewModel.closeSettingsEditor() },
+                                applySetting = { id, value -> viewModel.applySetting(id, value) },
+                                discardSettings = { viewModel.discardSettings() },
+                                saveSettings = { viewModel.saveSettings(this@MainActivity) },
+                                announceOnOpen = { on -> viewModel.setAnnounceStatusOnOpen(on) },
+                                resultDetail = { detail -> viewModel.setResultDetail(detail) },
+                                resultsPerPage = { size -> viewModel.setResultsPerPage(size) },
+                                askBeforeSwitch = { on -> viewModel.setAskBeforeSwitch(on) },
+                                announceJoinLeave = { on -> viewModel.setAnnounceJoinLeave(on) },
+                                vibrateOnSwitch = { on -> viewModel.setVibrateOnSwitch(on) },
+                                wording = { wording -> viewModel.setWording(wording) },
+                                signOut = { viewModel.logout() },
+                                addShortcut = { addHomeScreenShortcut() }
+                            ),
+                            locker = lockerState,
+                            lockerActions = LockerActions(
+                                load = { lockerViewModel.load() },
+                                refresh = { lockerViewModel.refresh() },
+                                openSlot = { key -> lockerViewModel.openSlot(key) },
+                                closeSlot = { lockerViewModel.closeSlot() },
+                                pickRow = { row -> lockerViewModel.pickRow(row) },
+                                query = { text -> lockerViewModel.query(text) },
+                                equip = { id -> lockerViewModel.equip(id) },
+                                openStyles = { id -> lockerViewModel.openStyles(id) },
+                                chooseStyle = { channel, tag -> lockerViewModel.chooseStyle(channel, tag) },
+                                closeStyles = { lockerViewModel.closeStyles() },
+                                usePreset = { index -> lockerViewModel.usePreset(index) },
+                                unarchive = { id -> lockerViewModel.unarchive(id) },
+                                unarchiveAll = { lockerViewModel.unarchiveAll() }
+                            ),
+                            shop = shopState,
+                            shopActions = ShopActions(
+                                load = { shopViewModel.load() },
+                                refresh = { shopViewModel.refresh() },
+                                part = { part -> shopViewModel.part(part) },
+                                query = { text -> shopViewModel.query(text) },
+                                open = { id -> shopViewModel.open(id) },
+                                close = { shopViewModel.close() },
+                                buy = { shopViewModel.buy() },
+                                confirmBuy = { shopViewModel.confirmBuy() },
+                                cancelBuy = { shopViewModel.cancelBuy() },
+                                askRefund = { id -> shopViewModel.askRefund(id) },
+                                confirmRefund = { shopViewModel.confirmRefund() },
+                                cancelRefund = { shopViewModel.cancelRefund() }
+                            ),
+                            progress = progressState,
+                            progressActions = ProgressActions(
+                                load = { progressViewModel.load() },
+                                refresh = { progressViewModel.refresh() },
+                                questText = { id -> progressViewModel.questText(id) },
+                                openQuest = { id -> progressViewModel.openQuest(id) }
+                            ),
+                            passes = passesState,
+                            passesActions = PassesActions(
+                                load = { passesViewModel.load() },
+                                refresh = { passesViewModel.refresh() },
+                                openReward = { id -> passesViewModel.openReward(id) }
+                            )
                         )
                     }
                 }
             }
         }
+    }
+
+    /**
+     * A pinned shortcut on the home screen. One tap switches his usual mode, and
+     * its name is spoken with the status line the app last stored.
+     */
+    private fun addHomeScreenShortcut() {
+        val shortcut = ShortcutInfoCompat.Builder(this, "usual-mode")
+            .setShortLabel(getString(R.string.shortcut_usual_mode_short))
+            .setLongLabel(getString(R.string.shortcut_usual_mode_long))
+            .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(
+                Intent(this, MainActivity::class.java).setAction(ACTION_QUICK_SWITCH)
+            )
+            .build()
+        runCatching { ShortcutManagerCompat.requestPinShortcut(this, shortcut, null) }
+    }
+
+    companion object {
+        /** The shortcut uses this action. */
+        const val ACTION_QUICK_SWITCH = "com.fortnitecloudsync.action.SWITCH_USUAL_MODE"
     }
 }

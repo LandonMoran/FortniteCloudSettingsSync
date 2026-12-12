@@ -1,0 +1,8 @@
+header e99d18a2010000000a02f10300000000010000000000250000002b2b466f72746e6974652b52656c656173652d34322e34302d434c2d3539333433343337000000000000000000000000
+prop[0] prop{name=fsn:"LandonCustomSetting" type=StrProperty flags=0x00 idx=0 guid= ext= value=fsn:"keep me"}
+prop[1] prop{name=fsn:"LandonCustomInt" type=IntProperty flags=0x00 idx=0 guid= ext= value=int:1234}
+prop[2] prop{name=fsn:"LandonCustomStruct" type=StructProperty(LandonStruct(/Script/FortniteGame)) flags=0x00 idx=0 guid= ext= value=struct:LandonStruct:props{prop{name=fsn:"Inner" type=BoolProperty flags=0x10 idx=0 guid= ext= value=bool:true} prop{name=fsn:"Unknown" type=NameProperty flags=0x00 idx=0 guid= ext= value=fsn:"still here"}}}
+prop[3] prop{name=fsn:"LandonCustomEnum" type=EnumProperty(ELandonThing(/Script/FortniteGame),ByteProperty) flags=0x00 idx=0 guid= ext= value=fsn:"ELandonThing::Second"}
+prop[4] prop{name=fsn:"LandonCustomArray" type=ArrayProperty(StrProperty) flags=0x00 idx=0 guid= ext= value=arr[fsn:"a",fsnz:""]}
+prop[5] prop{name=fsn:"LandonCustomMap" type=MapProperty(NameProperty,BoolProperty) flags=0x00 idx=0 guid= ext= value=map[]{fsn:"k"=>bool:true}}
+tail 

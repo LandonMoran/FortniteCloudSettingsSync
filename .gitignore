@@ -22,3 +22,8 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# Real Fortnite saves: a person's own file, never committed
+*.Sav
+*.Sav.b64
+kotlin-core/fixtures/real/

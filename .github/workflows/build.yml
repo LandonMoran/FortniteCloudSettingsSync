@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "claude/**" ]
+    branches: [ "main", "claude/**", "feat/app-shell" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -25,11 +25,6 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
@@ -37,6 +32,9 @@ jobs:
 
       - name: Create local.properties
         run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+
+      - name: Run unit tests
+        run: gradle test
 
       - name: Build APKs
         run: |
