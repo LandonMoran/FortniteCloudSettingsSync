@@ -7,27 +7,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Checkroom
-import androidx.compose.material.icons.filled.ConfirmationNumber
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -36,18 +29,24 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloudsync.data.CountdownSetting
 import com.fortnitecloudsync.data.LockerActions
 import com.fortnitecloudsync.data.LockerUiState
 import com.fortnitecloudsync.data.PassesActions
 import com.fortnitecloudsync.data.PassesUiState
+import com.fortnitecloudsync.data.PresenceController
 import com.fortnitecloudsync.data.ProgressActions
 import com.fortnitecloudsync.data.ProgressUiState
 import com.fortnitecloudsync.data.ResultDetail
 import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.ShellTabs
 import com.fortnitecloudsync.data.ShopActions
 import com.fortnitecloudsync.data.ShopUiState
-import com.fortnitecloudsync.data.ShellTabs
+import com.fortnitecloudsync.data.TabSpeech
 import com.fortnitecloudsync.data.Wording
 import com.fortnitecloudsync.eosparties.Friend
 import com.fortnitecloudsync.eosparties.PartyInvite
@@ -98,12 +97,16 @@ data class ShellActions(
 )
 
 /**
- * The whole app after sign-in: eight bottom tabs, and every one of them starts with
- * the same spoken status line before any button.
+ * The whole app after sign-in: eight tabs, in the order Settings, Locker, Shop,
+ * Progress, Quests, Battle Pass, Party, Presence.
  *
- * Nothing sits behind a drawer or a long press. The team size question, the party
- * actions, the chat, the locker, the item shop, progress, the passes and every
- * setting are plain buttons with spoken labels.
+ * The tabs are a scrollable row, so all eight fit on a phone and each one is a
+ * named tab for TalkBack. Opening a tab says its name and its state first. The
+ * status line stays at the top as a heading.
+ *
+ * The presence poll runs while this screen is resumed and the phone screen is on,
+ * and it stops on pause. Its countdown sentence is spoken here, so a countdown is
+ * heard on any tab.
  */
 @Composable
 fun ShellScreen(
@@ -119,10 +122,40 @@ fun ShellScreen(
     passesActions: PassesActions = PassesActions()
 ) {
     val view = LocalView.current
+    val context = LocalContext.current
+    val presence by PresenceController.state.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    // The status line is the first thing heard when a tab opens, unless he turned
-    // that off in App settings. The line is still on screen and still readable.
-    LaunchedEffect(state.shell.tab, state.statusLine) {
+    // The read runs only while the app is in front and the screen is on.
+    DisposableEffect(lifecycleOwner) {
+        CountdownSetting.attach(context)
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    PresenceController.setScreenOn(true)
+                    PresenceController.startPolling()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    PresenceController.setScreenOn(false)
+                    PresenceController.stopPolling()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            PresenceController.setScreenOn(false)
+            PresenceController.stopPolling()
+        }
+    }
+
+    // The tab that opens says its name and its state, then the status line if he
+    // asked for it. Both go through TalkBack's queue, so neither cuts the other off.
+    LaunchedEffect(state.shell.tab) {
+        view.announceForAccessibility(
+            TabSpeech.opening(state.shell.tab, presence, progress.quests.size)
+        )
         if (state.appSettings.announceStatusOnOpen && state.statusLine.isNotBlank()) {
             view.announceForAccessibility(state.statusLine)
         }
@@ -130,6 +163,13 @@ fun ShellScreen(
     // And every result, refusal or failure is said once.
     LaunchedEffect(state.noticeId) {
         if (state.notice.isNotBlank()) view.announceForAccessibility(state.notice)
+    }
+    // The countdown, said once per threshold, on any tab.
+    LaunchedEffect(presence.countdownId) {
+        val line = presence.countdown
+        if (presence.countdownId > 0L && !line.isNullOrBlank()) {
+            CountdownAnnouncer.announce(context, line)
+        }
     }
 
     if (state.shell.choosingMode != null) {
@@ -150,64 +190,50 @@ fun ShellScreen(
         )
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                ShellTabs.all.forEach { tab ->
-                    NavigationBarItem(
-                        selected = state.shell.tab == tab,
-                        onClick = { actions.selectTab(tab) },
-                        icon = { Icon(tabIcon(tab), contentDescription = null) },
-                        label = { Text(tab.label) },
-                        modifier = Modifier.semantics { contentDescription = tab.spoken }
-                    )
-                }
+    Column(modifier = Modifier.fillMaxSize()) {
+        StatusLine(state.statusLine)
+
+        ScrollableTabRow(
+            selectedTabIndex = state.shell.tab.ordinal,
+            edgePadding = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            ShellTabs.all.forEach { tab ->
+                Tab(
+                    selected = state.shell.tab == tab,
+                    onClick = { actions.selectTab(tab) },
+                    text = { Text(tab.label) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = tab.spoken }
+                )
             }
         }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            StatusLine(state.statusLine)
 
-            // The two party calls that have their own small screen: ask to join,
-            // and the friend requests. Both open a dialog and never cover the tab.
-            if (state.shell.tab == ShellTab.PARTY) PartyExtrasBar()
+        // The two party calls that have their own small screen: ask to join, and
+        // the friend requests. Both open a dialog and never cover the tab.
+        if (state.shell.tab == ShellTab.PARTY) PartyExtrasBar()
 
-            Box(modifier = Modifier.weight(1f)) {
-                when (state.shell.tab) {
-                    ShellTab.MODE -> ModeTab(state, actions)
+        Box(modifier = Modifier.weight(1f)) {
+            when (state.shell.tab) {
+                ShellTab.SETTINGS -> SettingsRoot(state, actions)
 
-                    ShellTab.PARTY -> PartyTab(state, actions)
+                ShellTab.LOCKER -> LockerTab(locker, lockerActions)
 
-                    ShellTab.LOCKER -> LockerTab(locker, lockerActions)
+                ShellTab.SHOP -> ShopTab(shop, shopActions)
 
-                    ShellTab.SHOP -> ShopTab(shop, shopActions)
+                ShellTab.PROGRESS -> ProgressTab(progress, progressActions)
 
-                    ShellTab.PROGRESS -> ProgressTab(progress, progressActions)
+                ShellTab.QUESTS -> QuestsTab(progress, progressActions)
 
-                    ShellTab.PASSES -> PassesTab(passes, passesActions)
+                ShellTab.BATTLE_PASS -> PassesTab(passes, passesActions)
 
-                    ShellTab.SETTINGS -> SettingsRoot(state, actions)
+                ShellTab.PARTY -> PartyTab(state, actions)
 
-                    ShellTab.ACCOUNT -> AccountTab(state, actions)
-                }
+                ShellTab.PRESENCE -> PresenceTab(presence)
             }
         }
     }
-}
-
-private fun tabIcon(tab: ShellTab) = when (tab) {
-    ShellTab.MODE -> Icons.Filled.SportsEsports
-    ShellTab.PARTY -> Icons.Filled.Group
-    ShellTab.LOCKER -> Icons.Filled.Checkroom
-    ShellTab.SHOP -> Icons.Filled.Storefront
-    ShellTab.PROGRESS -> Icons.Filled.MilitaryTech
-    ShellTab.PASSES -> Icons.Filled.ConfirmationNumber
-    ShellTab.SETTINGS -> Icons.Filled.Settings
-    ShellTab.ACCOUNT -> Icons.Filled.AccountCircle
 }
 
 /** The one spoken line. It is the first thing on every tab. */
