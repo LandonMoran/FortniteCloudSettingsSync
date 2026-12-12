@@ -1,36 +1,38 @@
 package com.fortnitecloudsync.data
 
-/** The eight bottom tabs. There are no other tabs, and no screen below them. */
+/**
+ * The eight tabs, in the order he asked for. There are no other tabs.
+ *
+ * [label] is drawn. [spoken] is what TalkBack says for the tab itself, and it ends
+ * in "tab" so the control is named as a tab.
+ */
 enum class ShellTab(val label: String, val spoken: String) {
-    MODE("Mode", "Mode tab"),
-    PARTY("Party", "Party tab"),
-    LOCKER("Locker", "Locker tab"),
-    SHOP("Item shop", "Item shop tab"),
-    PROGRESS("Progress", "Progress tab"),
-    PASSES("Passes", "Passes tab"),
     SETTINGS("Settings", "Settings tab"),
-    ACCOUNT("Account", "Account tab")
+    LOCKER("Locker", "Locker tab"),
+    SHOP("Shop", "Shop tab"),
+    PROGRESS("Progress", "Progress tab"),
+    QUESTS("Quests", "Quests tab"),
+    BATTLE_PASS("Battle Pass", "Battle Pass tab"),
+    PARTY("Party", "Party tab"),
+    PRESENCE("Presence", "Presence tab")
 }
 
 object ShellTabs {
     val all: List<ShellTab> = ShellTab.values().toList()
-    val default: ShellTab = ShellTab.MODE
+    val default: ShellTab = ShellTab.SETTINGS
 }
 
 /**
- * The pure part of the shell's state: which tab is open, and whether the mode tab
- * is asking for a team size. The screen draws this; the tests check it.
+ * The pure part of the shell's state: which tab is open, and whether a mode is
+ * asking for a team size. The screen draws this; the tests check it.
  */
 data class ShellState(
     val tab: ShellTab = ShellTabs.default,
     val modeQuery: String = "",
     val choosingModeKey: String? = null
 ) {
-    /** Open a tab. A team-size question belongs to the Mode tab only. */
-    fun open(newTab: ShellTab): ShellState = copy(
-        tab = newTab,
-        choosingModeKey = if (newTab == ShellTab.MODE) choosingModeKey else null
-    )
+    /** Open a tab. A team-size question belongs to the dialog, not to a tab. */
+    fun open(newTab: ShellTab): ShellState = copy(tab = newTab, choosingModeKey = null)
 
     /** Ask for a team size after a mode was picked. */
     fun choose(modeKey: String): ShellState = copy(choosingModeKey = modeKey)
