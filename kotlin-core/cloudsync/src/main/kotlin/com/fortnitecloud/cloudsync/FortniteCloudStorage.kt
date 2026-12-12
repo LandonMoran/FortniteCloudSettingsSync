@@ -9,9 +9,20 @@ import java.nio.file.Path
 data class ListFilesResult(
     val success: Boolean,
     val message: String,
-    val files: List<Map<String, Any?>>,
+    /** The file objects as the response gave them, in the response's key order. */
+    val files: List<Any?>,
     val filteredCount: Int,
 )
+
+/**
+ * A `TypeError` or `AttributeError` Python lets out of the module.
+ *
+ * The Python module only catches `requests.RequestException`. A response shaped so that the
+ * file list cannot be read (a number where the list should be, an entry that is not an object)
+ * stops the call with one of these, and the port must stop the same way rather than report an
+ * empty list.
+ */
+class PythonFailure(message: String) : RuntimeException(message)
 
 /**
  * Handle Fortnite cloud storage operations.
@@ -62,31 +73,26 @@ class FortniteCloudStorage(
             response.raiseForStatus()
             val data = JsonValue.parse(response.text)
 
-            val files: List<Map<String, Any?>> = when (data) {
-                is List<*> -> data.mapNotNull { JsonValue.asStringMap(it) }
-                is Map<*, *> -> {
-                    @Suppress("UNCHECKED_CAST")
-                    val map = data as Map<String, Any?>
-                    when {
-                        "files" in map -> (map["files"] as? List<*>)
-                            ?.mapNotNull { JsonValue.asStringMap(it) } ?: emptyList()
-                        "data" in map -> {
-                            val inner = map["data"]
-                            if (inner is List<*>) inner.mapNotNull { JsonValue.asStringMap(it) }
-                            else listOfNotNull(JsonValue.asStringMap(inner))
-                        }
-                        "items" in map -> (map["items"] as? List<*>)
-                            ?.mapNotNull { JsonValue.asStringMap(it) } ?: emptyList()
-                        "uniqueFilename" in map -> listOf(map)
-                        else -> {
-                            val keys = map.keys.toList()
-                            return ListFilesResult(
-                                true,
-                                "Unexpected response format: ${PyCompat.listRepr(keys)}",
-                                emptyList(),
-                                0,
-                            )
-                        }
+            // Python keeps whatever the response put in `files`, then asks for its length
+            // before it filters it, so a number here is a TypeError and not an empty list.
+            val filesValue: Any? = when (data) {
+                is List<*> -> data
+                is Map<*, *> -> when {
+                    "files" in data -> data["files"]
+                    "data" in data -> {
+                        val inner = data["data"]
+                        if (inner is List<*>) inner else listOf(inner)
+                    }
+                    "items" in data -> data["items"]
+                    "uniqueFilename" in data -> listOf(data)
+                    else -> {
+                        val keys = data.keys.map { it.toString() }
+                        return ListFilesResult(
+                            true,
+                            "Unexpected response format: ${PyCompat.listRepr(keys)}",
+                            emptyList(),
+                            0,
+                        )
                     }
                 }
                 else -> return ListFilesResult(
@@ -97,11 +103,24 @@ class FortniteCloudStorage(
                 )
             }
 
-            val originalCount = files.size
-            val filtered = if (filterRestricted) {
-                files.filter { isFileAllowed(JsonValue.stringOrNull(it["uniqueFilename"]) ?: "") }
+            val originalCount = pyLen(filesValue)
+            val entries = pySequence(filesValue)
+            val filtered: List<Any?> = if (filterRestricted) {
+                entries.filter { entry ->
+                    val file = entry as? Map<*, *>
+                        ?: throw PythonFailure(
+                            "'${PyCompat.jsonTypeName(entry)}' object has no attribute 'get'",
+                        )
+                    // Python's `f.get("uniqueFilename", "")`: the default only when the key
+                    // is missing, so a null name is a TypeError from the pattern match.
+                    val name = if (file.containsKey("uniqueFilename")) file["uniqueFilename"] else ""
+                    if (name !is String) throw PythonFailure(
+                        "expected string or bytes-like object, got '${PyCompat.jsonTypeName(name)}'",
+                    )
+                    isFileAllowed(name)
+                }
             } else {
-                files
+                entries
             }
             val filteredCount = originalCount - filtered.size
             val message = if (filteredCount > 0) {
@@ -120,9 +139,29 @@ class FortniteCloudStorage(
         }
     }
 
-    fun listFiles(filterRestricted: Boolean = true): Triple<Boolean, String, List<Map<String, Any?>>> {
+    fun listFiles(filterRestricted: Boolean = true): Triple<Boolean, String, List<Any?>> {
         val result = listFilesData(filterRestricted)
         return Triple(result.success, result.message, result.files)
+    }
+
+    /** Python `len(files)`: the count it uses before it filters. */
+    private fun pyLen(files: Any?): Int = when (files) {
+        is List<*> -> files.size
+        is Map<*, *> -> files.size
+        is String -> files.codePointCount(0, files.length)
+        else -> throw PythonFailure(
+            "object of type '${PyCompat.jsonTypeName(files)}' has no len()",
+        )
+    }
+
+    /** Python's iteration over `files`: a list's items, a string's characters, a dict's keys. */
+    private fun pySequence(files: Any?): List<Any?> = when (files) {
+        is List<*> -> files
+        is Map<*, *> -> files.keys.toList()
+        is String -> files.map { it.toString() }
+        else -> throw PythonFailure(
+            "object of type '${PyCompat.jsonTypeName(files)}' has no len()",
+        )
     }
 
     /** `download_file_to_bytes` on top of the same private download the Python module has. */
@@ -205,8 +244,8 @@ class FortniteCloudStorage(
         return try {
             // Python ignores a failure of this list call: it gets an empty list back and still
             // sends the PUT. The port must do that too, or it would send fewer requests.
-            val fileExists = listFilesData(false).files.any {
-                JsonValue.stringOrNull(it["uniqueFilename"]) == uniqueFilename
+            val fileExists = listFilesData(false).files.any { entry ->
+                entry is Map<*, *> && JsonValue.stringOrNull(entry["uniqueFilename"]) == uniqueFilename
             }
             val response = http.put(url, headers, fileData)
             response.raiseForStatus()
