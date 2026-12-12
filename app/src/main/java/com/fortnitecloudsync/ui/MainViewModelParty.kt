@@ -177,7 +177,10 @@ abstract class MainViewModelParty(application: Application) : MainViewModelField
             val api = partyApi() ?: return@launchWithLoading
             try {
                 withContext(Dispatchers.IO) { InvitePartyMember(api).decline(invite.inviterId) }
-                speak("You declined the party invite.")
+                speak(
+                    "You declined the party invite. That invite is gone. Ask the player " +
+                        "to invite you again if you change your mind."
+                )
                 refreshPartyInternal()
             } catch (e: PartyException) {
                 speak(e.speakable)
@@ -208,7 +211,7 @@ abstract class MainViewModelParty(application: Application) : MainViewModelField
             val api = partyApi() ?: return@launchWithLoading
             try {
                 withContext(Dispatchers.IO) { RequestToJoinParty(api).decline(request.requesterId) }
-                speak("You declined the request to join your party.")
+                speak("You declined the request to join your party. That request is gone.")
                 refreshPartyInternal()
             } catch (e: PartyException) {
                 speak(e.speakable)
