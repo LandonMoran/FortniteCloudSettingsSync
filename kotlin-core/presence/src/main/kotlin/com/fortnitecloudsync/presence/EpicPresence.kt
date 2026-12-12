@@ -40,6 +40,11 @@ object EpicPresence {
     const val PROP_PLAYERS_ALIVE_LEGACY = "Event_PlayersAlive_s"
     // The human name of what the player is doing, such as `AthenaGameWithPlayers`.
     const val PROP_RICH_PRESENCE = "RichPresence"
+    // The playlist, such as `Playlist_RopeSmileSolo`. It names the mode, and the
+    // mode decides which players-left thresholds are spoken.
+    const val PROP_PLAYLIST = "GamePlaylistName"
+    // `btrue` in a match, `bfalse` in the lobby or the menu.
+    const val PROP_IN_ZONE = "IsInZone"
 
     // An exchange code lives 299 seconds. It is minted right before the token call.
     const val EXCHANGE_CODE_SECONDS = 299L
