@@ -153,3 +153,108 @@ party write and one removal. It also checks the default lead of 5 seconds, that
 the session file is `mode-launch/.session/session.json`, that
 `MODE_LAUNCH_SESSION` moves it, and that a missing or expired session names the
 login command.
+
+## `launch_mode.py`: switch the mode that is on screen
+
+Epic's content service tells the open game client to select a link. The client
+writes the mode into its own party record and the lobby changes, with no restart
+and no party write. This is the channel that works. It was proved live on
+2026-12-11 on Xbox; the call, the proof and the dead routes are in
+[`docs/LIVE_MODE_LAUNCHLINK.md`](../docs/LIVE_MODE_LAUNCHLINK.md).
+
+```
+python3 modetest/launch_mode.py --mode blitz --team solo
+python3 modetest/launch_mode.py --mode zero-build --team squad --dry
+python3 modetest/launch_mode.py --island 4059-2791-0712
+python3 modetest/launch_mode.py --list
+```
+
+The body is always `{}`. The reply `200 {"status":"notified"}` means the game was
+open and was told to switch. `{"status":"queued"}` means it waits for the next
+start.
+
+### Modes and team sizes
+
+| `--mode` | Name | Team sizes | Link code |
+| - | - | - | - |
+| `br` | Battle Royale | solo, duo, squad | `experience_br` |
+| `zero-build` | Zero Build | solo | `playlist_nobuildbr_solo` |
+| | | duo | `playlist_nobuildbr_duo` |
+| | | squad | `playlist_nobuildbr_squad` |
+| `reload` | Reload | solo | `experience_reload` |
+| `blitz` | Blitz Royale | solo | `playlist_forbiddenfruitnobuildbrsolo` |
+| | | duo | `playlist_forbiddenfruitnobuildbrduo` |
+| | | squad | `playlist_forbiddenfruitnobuildbrsquad` |
+| `--island CODE` | any island | from the code | the code, as given |
+
+`--team` defaults to `solo`. The tool never tries a code that is not in this
+table, and `--island` is passed through exactly as typed.
+
+### The team size check is live
+
+A team size the mode does not offer is refused before anything is sent. The tool
+reads the code from the links service and uses its `matchmakingV2.maxTeamSize`:
+
+```
+GET https://links-public-service-live.ol.epicgames.com/links/api/fn/mnemonic/{code}
+```
+
+If the reply does not report a maximum, the tool refuses instead of guessing. So
+`--mode blitz --team duo` stops with "offers teams up to 1, and duo needs 2" when
+the solo code says 1. Team size also comes with the code, so the mode codes above
+already pick the right team.
+
+### Flags
+
+| Flag | Meaning |
+| - | - |
+| `--mode` | a mode from the table |
+| `--team` | `solo`, `duo` or `squad` (default `solo`) |
+| `--island CODE` | any live link code, passed through as given |
+| `--dry` | print the request byte for byte and send nothing |
+| `--session PATH` | session file (default: `$MODE_LAUNCH_SESSION`, else `mode-launch/.session/session.json`) |
+| `--list` | print the table and stop |
+
+The token needs the scope `content-service:project:launch-data=6`. The tool never
+prints the token.
+
+### The request
+
+```
+POST /api/content/v2/launch/link/{code} HTTP/1.1
+Host: content-service.bfda.live.use1a.on.epicgames.com
+Authorization: bearer <token>
+Content-Type: application/json
+User-Agent: python-requests/2.34.2
+Accept: */*
+Accept-Encoding: gzip, deflate
+Connection: keep-alive
+Content-Length: 2
+
+{}
+```
+
+The Android app builds the same request and renders it the same way. The fixture
+`app/src/test/resources/launch_request.txt` is the shared proof: the Python test
+compares its render with the file, and the Kotlin test compares its render with
+the same file, so both are the same character for character.
+
+## Tests
+
+```
+python3 -m pytest modetest -q
+```
+
+No network: every opener is a fake. The tests cover the table, the island
+passthrough, the refusal of a team the mode does not offer, the exact request
+line, headers and body, the percent-encoded path, the dry run, and the wording of
+each reply.
+
+## Where this stands
+
+- Launch link: **works live**. The mode changes on screen with no restart.
+- Team size: **comes with the code**. A code that does not offer a size is refused
+  from the live maximum.
+- Party privacy: **not tested live** for `CLOSED` and for invite permission;
+  `OPEN` and `INVITE_ONLY` were proved live through the party config. See the
+  `PartyPrivacy` class and the app README.
