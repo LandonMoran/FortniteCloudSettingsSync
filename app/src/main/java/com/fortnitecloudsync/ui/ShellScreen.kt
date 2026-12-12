@@ -107,6 +107,10 @@ data class ShellActions(
  * The presence poll runs while this screen is resumed and the phone screen is on,
  * and it stops on pause. Its countdown sentence is spoken here, so a countdown is
  * heard on any tab.
+ *
+ * This file builds no words of its own. The tab sentence comes from
+ * `data/TabSpeech.kt`, the status line from `data/StatusLine.kt`, and the
+ * countdown sentence from `data/CountdownAnnouncer.kt`.
  */
 @Composable
 fun ShellScreen(
@@ -154,7 +158,14 @@ fun ShellScreen(
     // asked for it. Both go through TalkBack's queue, so neither cuts the other off.
     LaunchedEffect(state.shell.tab) {
         view.announceForAccessibility(
-            TabSpeech.opening(state.shell.tab, presence, progress.quests.size)
+            TabSpeech.opening(
+                tab = state.shell.tab,
+                presence = presence,
+                quests = progress.quests.size,
+                locker = locker,
+                shop = shop,
+                partyPlayers = if (state.partyLoaded) state.partyMembers.size else null
+            )
         )
         if (state.appSettings.announceStatusOnOpen && state.statusLine.isNotBlank()) {
             view.announceForAccessibility(state.statusLine)
@@ -183,8 +194,9 @@ fun ShellScreen(
     state.pendingSwitch?.let { pending ->
         ConfirmDialog(
             question = "Switch to ${pending.spoken}?",
-            confirm = "Switch",
-            dismiss = "Not now",
+            body = "This changes the lobby now.",
+            confirm = "Switch to ${pending.spoken}",
+            dismiss = "Keep the current mode",
             onConfirm = actions.confirmSwitch,
             onDismiss = actions.cancelSwitch
         )
@@ -269,9 +281,14 @@ internal fun Notice(text: String) {
     )
 }
 
+/**
+ * One question, one plain sentence that says what the answer changes, and two
+ * buttons that name their act. The question is said once.
+ */
 @Composable
 internal fun ConfirmDialog(
     question: String,
+    body: String = question,
     confirm: String,
     dismiss: String,
     onConfirm: () -> Unit,
@@ -288,19 +305,19 @@ internal fun ConfirmDialog(
                 }
             )
         },
-        text = { Text(question, style = MaterialTheme.typography.bodyLarge) },
+        text = { Text(body, style = MaterialTheme.typography.bodyLarge) },
         confirmButton = {
             Button(
                 onClick = onConfirm,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .semantics { contentDescription = "$confirm. $question" }
+                    .semantics { contentDescription = confirm }
             ) { Text(confirm) }
         },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.semantics { contentDescription = "$dismiss. $question" }
+                modifier = Modifier.semantics { contentDescription = dismiss }
             ) { Text(dismiss) }
         }
     )
