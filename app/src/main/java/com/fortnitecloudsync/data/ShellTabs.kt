@@ -1,11 +1,13 @@
 package com.fortnitecloudsync.data
 
-/** The six bottom tabs. There are no other tabs, and no screen below them. */
+/** The eight bottom tabs. There are no other tabs, and no screen below them. */
 enum class ShellTab(val label: String, val spoken: String) {
     MODE("Mode", "Mode tab"),
     PARTY("Party", "Party tab"),
     LOCKER("Locker", "Locker tab"),
     SHOP("Item shop", "Item shop tab"),
+    PROGRESS("Progress", "Progress tab"),
+    PASSES("Passes", "Passes tab"),
     SETTINGS("Settings", "Settings tab"),
     ACCOUNT("Account", "Account tab")
 }

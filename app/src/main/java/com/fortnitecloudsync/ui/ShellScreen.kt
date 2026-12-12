@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storefront
@@ -37,6 +39,10 @@ import androidx.compose.ui.unit.dp
 import com.fortnitecloud.discovery.ModeResult
 import com.fortnitecloudsync.data.LockerActions
 import com.fortnitecloudsync.data.LockerUiState
+import com.fortnitecloudsync.data.PassesActions
+import com.fortnitecloudsync.data.PassesUiState
+import com.fortnitecloudsync.data.ProgressActions
+import com.fortnitecloudsync.data.ProgressUiState
 import com.fortnitecloudsync.data.ResultDetail
 import com.fortnitecloudsync.data.ShellTab
 import com.fortnitecloudsync.data.ShopActions
@@ -92,12 +98,12 @@ data class ShellActions(
 )
 
 /**
- * The whole app after sign-in: six bottom tabs, and every one of them starts with
+ * The whole app after sign-in: eight bottom tabs, and every one of them starts with
  * the same spoken status line before any button.
  *
  * Nothing sits behind a drawer or a long press. The team size question, the party
- * actions, the chat, the locker, the item shop and every setting are plain buttons
- * with spoken labels.
+ * actions, the chat, the locker, the item shop, progress, the passes and every
+ * setting are plain buttons with spoken labels.
  */
 @Composable
 fun ShellScreen(
@@ -106,7 +112,11 @@ fun ShellScreen(
     locker: LockerUiState = LockerUiState(),
     lockerActions: LockerActions = LockerActions(),
     shop: ShopUiState = ShopUiState(),
-    shopActions: ShopActions = ShopActions()
+    shopActions: ShopActions = ShopActions(),
+    progress: ProgressUiState = ProgressUiState(),
+    progressActions: ProgressActions = ProgressActions(),
+    passes: PassesUiState = PassesUiState(),
+    passesActions: PassesActions = PassesActions()
 ) {
     val view = LocalView.current
 
@@ -172,6 +182,10 @@ fun ShellScreen(
 
                     ShellTab.SHOP -> ShopTab(shop, shopActions)
 
+                    ShellTab.PROGRESS -> ProgressTab(progress, progressActions)
+
+                    ShellTab.PASSES -> PassesTab(passes, passesActions)
+
                     ShellTab.SETTINGS -> SettingsRoot(state, actions)
 
                     ShellTab.ACCOUNT -> AccountTab(state, actions)
@@ -186,6 +200,8 @@ private fun tabIcon(tab: ShellTab) = when (tab) {
     ShellTab.PARTY -> Icons.Filled.Group
     ShellTab.LOCKER -> Icons.Filled.Checkroom
     ShellTab.SHOP -> Icons.Filled.Storefront
+    ShellTab.PROGRESS -> Icons.Filled.MilitaryTech
+    ShellTab.PASSES -> Icons.Filled.ConfirmationNumber
     ShellTab.SETTINGS -> Icons.Filled.Settings
     ShellTab.ACCOUNT -> Icons.Filled.AccountCircle
 }

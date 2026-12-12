@@ -21,10 +21,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fortnitecloudsync.data.AppBackend
 import com.fortnitecloudsync.data.LockerActions
+import com.fortnitecloudsync.data.PassesActions
+import com.fortnitecloudsync.data.ProgressActions
 import com.fortnitecloudsync.data.ShopActions
 import com.fortnitecloudsync.ui.LockerViewModel
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
+import com.fortnitecloudsync.ui.PassesViewModel
+import com.fortnitecloudsync.ui.ProgressViewModel
 import com.fortnitecloudsync.ui.ShellActions
 import com.fortnitecloudsync.ui.ShellScreen
 import com.fortnitecloudsync.ui.ShopViewModel
@@ -54,6 +58,10 @@ class MainActivity : ComponentActivity() {
                     val lockerState by lockerViewModel.state.collectAsStateWithLifecycle()
                     val shopViewModel: ShopViewModel = viewModel()
                     val shopState by shopViewModel.state.collectAsStateWithLifecycle()
+                    val progressViewModel: ProgressViewModel = viewModel()
+                    val progressState by progressViewModel.state.collectAsStateWithLifecycle()
+                    val passesViewModel: PassesViewModel = viewModel()
+                    val passesState by passesViewModel.state.collectAsStateWithLifecycle()
                     var showWebLogin by remember { mutableStateOf(false) }
                     var quickSwitchDone by remember { mutableStateOf(false) }
 
@@ -162,6 +170,19 @@ class MainActivity : ComponentActivity() {
                                 askRefund = { id -> shopViewModel.askRefund(id) },
                                 confirmRefund = { shopViewModel.confirmRefund() },
                                 cancelRefund = { shopViewModel.cancelRefund() }
+                            ),
+                            progress = progressState,
+                            progressActions = ProgressActions(
+                                load = { progressViewModel.load() },
+                                refresh = { progressViewModel.refresh() },
+                                questText = { id -> progressViewModel.questText(id) },
+                                openQuest = { id -> progressViewModel.openQuest(id) }
+                            ),
+                            passes = passesState,
+                            passesActions = PassesActions(
+                                load = { passesViewModel.load() },
+                                refresh = { passesViewModel.refresh() },
+                                openReward = { id -> passesViewModel.openReward(id) }
                             )
                         )
                     }

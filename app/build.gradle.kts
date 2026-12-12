@@ -126,6 +126,7 @@ dependencies {
     implementation(project(":discovery"))
     implementation(project(":locker"))
     implementation(project(":shop"))
+    implementation(project(":progress"))
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
