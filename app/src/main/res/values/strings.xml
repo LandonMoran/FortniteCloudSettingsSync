@@ -3,4 +3,14 @@
     <string name="app_name">Fortnite Manager</string>
     <string name="shortcut_usual_mode_short">Usual mode</string>
     <string name="shortcut_usual_mode_long">Switch to my usual mode</string>
+
+    <!-- The sign-in screen. Said aloud, so each line is one clear sentence. -->
+    <string name="login_intro">Sign in with your Epic account to manage your settings, locker, shop and party.</string>
+    <string name="login_card_heading">Epic sign-in</string>
+    <string name="login_state_signed_out">Not signed in yet.</string>
+    <string name="login_state_signing_in">Signing in to Epic. Wait for the app to finish.</string>
+    <string name="login_how">The app opens Epic\'s own sign-in page inside the app. Sign in there, and the app gets the sign-in code by itself. Epic, Xbox and two-step sign-in all work.</string>
+    <string name="login_button">Sign in to Epic</string>
+    <string name="login_button_busy">Signing in to Epic</string>
+    <string name="login_log_heading">Sign-in progress. Newest line last.</string>
 </resources>

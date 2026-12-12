@@ -1,5 +1,6 @@
 package com.fortnitecloudsync.data
 
+import com.fortnitecloudsync.data.token.SignInProof
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,6 +25,12 @@ class AuthRepository {
 
     /** True when the saved sign-in still works. No browser, no code. */
     fun restoreSession(): Boolean = Session.restore()
+
+    /**
+     * Start with the saved sign-in only when one cheap call proves it. No saved
+     * sign-in is not a failure and says nothing.
+     */
+    fun startSession(): SignInProof = Session.proveSignIn()
 
     fun clearSession() {
         Session.signOut()
@@ -53,7 +60,9 @@ class AuthRepository {
                 )
                 Result.success(result.message)
             } else {
-                Result.failure(Exception(result.message.ifBlank { "Authentication failed" }))
+                Result.failure(
+                    Exception(result.message.ifBlank { "Epic refused the sign-in code." })
+                )
             }
         } catch (e: Exception) {
             val reason = e.message?.takeIf { it.isNotBlank() } ?: "the token request failed"
