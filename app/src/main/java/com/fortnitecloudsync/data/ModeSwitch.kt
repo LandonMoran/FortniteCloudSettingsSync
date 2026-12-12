@@ -81,7 +81,7 @@ data class GameMode(
 
     /** What TalkBack says for this mode, team sizes included. */
     val spoken: String
-        get() = "$name. Teams: " + teams.joinToString(", ") { it.spoken } + "."
+        get() = "$name. Team sizes: " + teams.joinToString(", ") { it.spoken } + "."
 }
 
 /** A team size the game knows, and its player count. */
@@ -189,16 +189,25 @@ class ModeSwitch(
     /** Switch to a mode and team from the table. */
     fun launch(modeKey: String, teamKey: String?): SwitchReport {
         val mode = ModeCatalog.byKey(modeKey)
-            ?: return SwitchReport(false, "Unknown mode. Nothing was sent.", "mode=$modeKey")
+            ?: return SwitchReport(
+                false,
+                "That game mode is not in the app's list. Nothing was sent.",
+                "mode=$modeKey"
+            )
         val team = if (teamKey == null) TeamSize.SOLO else TeamSize.byKey(teamKey)
         if (team == null) {
-            return SwitchReport(false, "Unknown team size. Nothing was sent.", "team=$teamKey")
+            return SwitchReport(
+                false,
+                "That team size is not in the app's list. Nothing was sent.",
+                "team=$teamKey"
+            )
         }
         val code = mode.codeFor(team)
         if (code == null) {
             return SwitchReport(
                 false,
-                "${mode.name} does not offer ${team.key}. Nothing was sent.",
+                "${mode.name} does not offer ${team.key}. " +
+                    "Choose another team size. Nothing was sent.",
                 "mode=${mode.key} team=${team.key}"
             )
         }
@@ -209,11 +218,19 @@ class ModeSwitch(
     fun launchIsland(code: String, teamKey: String?): SwitchReport {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) {
-            return SwitchReport(false, "An island needs a code. Nothing was sent.", "island empty")
+            return SwitchReport(
+                false,
+                "An island needs a link code. Nothing was sent.",
+                "island empty"
+            )
         }
         val team = if (teamKey == null) null else TeamSize.byKey(teamKey)
         if (teamKey != null && team == null) {
-            return SwitchReport(false, "Unknown team size. Nothing was sent.", "team=$teamKey")
+            return SwitchReport(
+                false,
+                "That team size is not in the app's list. Nothing was sent.",
+                "team=$teamKey"
+            )
         }
         return send(trimmed, "island", team)
     }
@@ -221,7 +238,12 @@ class ModeSwitch(
     private fun send(code: String, modeName: String, team: TeamSize?): SwitchReport {
         val token = tokenProvider()
         if (token.isNullOrBlank()) {
-            return SwitchReport(false, "Sign in first. Nothing was sent.", "no token")
+            return SwitchReport(
+                false,
+                "Not signed in to Epic. Sign in to Epic, then try the switch again. " +
+                    "Nothing was sent.",
+                "no token"
+            )
         }
 
         // The live maximum team size, not a hard-coded guess. A missing value
@@ -242,7 +264,9 @@ class ModeSwitch(
         if (team != null && team.players > maximum) {
             return SwitchReport(
                 false,
-                "$modeName offers teams up to $maximum, and ${team.key} needs ${team.players}. Nothing was sent.",
+                "$modeName allows at most $maximum on a team. " +
+                    "${team.key.replaceFirstChar { it.uppercase() }} needs " +
+                    "${team.players} players. Nothing was sent.",
                 "code=$code max=$maximum team=${team.key}"
             )
         }

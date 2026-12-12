@@ -4,8 +4,8 @@ import android.content.Context
 
 /** How much of a search result the app says: just the name, or the name, team size and player count. */
 enum class ResultDetail(val key: String, val spoken: String) {
-    NAME_ONLY("name-only", "name only"),
-    FULL("full", "name, team size and players");
+    NAME_ONLY("name-only", "Name only"),
+    FULL("full", "Name, team size and players");
 
     companion object {
         fun byKey(key: String?): ResultDetail = entries.firstOrNull { it.key == key } ?: FULL
@@ -14,8 +14,8 @@ enum class ResultDetail(val key: String, val spoken: String) {
 
 /** Short lines, or the friendlier wording for the status line. */
 enum class Wording(val key: String, val label: String, val spoken: String) {
-    SHORT("short", "Short", "short"),
-    FRIENDLY("friendly", "Friendly", "friendly");
+    SHORT("short", "Short lines", "short lines"),
+    FRIENDLY("friendly", "Friendly lines", "friendly lines");
 
     companion object {
         fun byKey(key: String?): Wording = entries.firstOrNull { it.key == key } ?: SHORT
@@ -54,7 +54,7 @@ data class AppSettings(
     )
 
     companion object {
-        const val PAGES: String = "5, 10 or 20"
+        const val PAGES: String = "5, 10 or 20 results per page"
         val PAGE_CHOICES: List<Int> = listOf(5, 10, 20)
         const val DEFAULT_PAGE = 10
 
