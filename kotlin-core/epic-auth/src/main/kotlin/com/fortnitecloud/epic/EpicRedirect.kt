@@ -61,10 +61,14 @@ private fun candidates(text: String): Sequence<String> = sequence {
     yield(text)
     val stripped = Html.unescape(removeTags(text))
     if (stripped != text) yield(stripped)
-    // Some web views return a script result as a JSON string.
+    // Some web views return a script result as a JSON string. Python reads the whole text
+    // with `json.loads`, which rejects a document that has anything but spaces after the
+    // value, so a string with trailing text is not followed.
     if (text.startsWith("\"")) {
-        val inner = MiniJson.rawDecode(text, 0)
-        val value = inner?.first
+        val inner = MiniJson.rawDecode(text, 0) ?: return@sequence
+        val rest = text.substring(inner.second)
+        if (rest.any { it != ' ' && it != '\t' && it != '\n' && it != '\r' }) return@sequence
+        val value = inner.first
         if (value is String) yieldAll(candidates(value))
     }
 }
@@ -139,11 +143,17 @@ private fun valueAfterKey(text: String, key: String): String? {
                     scan++
                     val raw = StringBuilder()
                     var closed = false
+                    var stopped = false
                     while (scan < candidate.length) {
                         val ch = candidate[scan++]
                         if (ch == '\\') {
-                            raw.append(ch)
-                            if (scan < candidate.length) raw.append(candidate[scan++])
+                            // Python's `\\.` never matches a backslash before a newline
+                            // (`.` excludes it), so this position is not a match.
+                            if (scan >= candidate.length || candidate[scan] == '\n') {
+                                stopped = true
+                                break
+                            }
+                            raw.append(ch).append(candidate[scan++])
                             continue
                         }
                         if (ch == '"') {
@@ -151,6 +161,10 @@ private fun valueAfterKey(text: String, key: String): String? {
                             break
                         }
                         raw.append(ch)
+                    }
+                    if (stopped) {
+                        index = candidate.indexOf(marker, index + 1)
+                        continue
                     }
                     if (closed) return decodeJsonString(raw.toString())
                 }

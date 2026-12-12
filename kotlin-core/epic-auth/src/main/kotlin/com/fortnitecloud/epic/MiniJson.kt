@@ -30,7 +30,17 @@ internal object MiniJson {
                 't' -> literal("true", true)
                 'f' -> literal("false", false)
                 'n' -> literal("null", null)
-                '-', in '0'..'9' -> numberValue()
+                // Python's json also reads these constants, so a page it can read must not
+                // stop this reader.
+                'N' -> literal("NaN", Double.NaN)
+                'I' -> literal("Infinity", Double.POSITIVE_INFINITY)
+                '-' -> if (text.startsWith("-Infinity", pos)) {
+                    pos += "-Infinity".length
+                    Double.NEGATIVE_INFINITY
+                } else {
+                    numberValue()
+                }
+                in '0'..'9' -> numberValue()
                 else -> fail()
             }
         }

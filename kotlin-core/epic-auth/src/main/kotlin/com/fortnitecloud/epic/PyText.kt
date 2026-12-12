@@ -36,8 +36,15 @@ internal object PyText {
 
     /** Python `urllib.parse.urlparse` for the fields above. */
     fun urlParse(url: String): PyUrl {
-        val hash = url.indexOf('#')
-        val withoutFragment = if (hash >= 0) url.substring(0, hash) else url
+        // Python's urlsplit takes off the leading C0 controls and spaces, and removes every
+        // tab, newline and carriage return, before it parses anything. A trailing space is
+        // kept, because Python keeps it too.
+        var text = url.trimStart { it <= ' ' || it == '\u007F' }
+        if ('\t' in text || '\n' in text || '\r' in text) {
+            text = text.filterNot { it == '\t' || it == '\n' || it == '\r' }.toString()
+        }
+        val hash = text.indexOf('#')
+        val withoutFragment = if (hash >= 0) text.substring(0, hash) else text
         var rest = withoutFragment
         var scheme = ""
         val colon = withoutFragment.indexOf(':')
@@ -68,8 +75,13 @@ internal object PyText {
         }
 
         val question = rest.indexOf('?')
-        val path = if (question >= 0) rest.substring(0, question) else rest
+        val rawPath = if (question >= 0) rest.substring(0, question) else rest
         val query = if (question >= 0) rest.substring(question + 1) else ""
+        // `urlparse` (not `urlsplit`) takes `;params` off the last path segment, so `.path`
+        // never holds them. `urlparse('https://a.test/fnauth;x').path` is `/fnauth`.
+        val slash = rawPath.lastIndexOf('/')
+        val semicolon = rawPath.indexOf(';', slash + 1)
+        val path = if (semicolon >= 0) rawPath.substring(0, semicolon) else rawPath
         return PyUrl(scheme, hostname, path, query)
     }
 
