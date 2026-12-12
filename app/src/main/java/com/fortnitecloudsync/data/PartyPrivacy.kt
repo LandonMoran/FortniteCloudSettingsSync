@@ -20,9 +20,9 @@ package com.fortnitecloudsync.data
  * read-back is the only claim this class makes.
  */
 enum class Joinability(val wire: String, val spoken: String) {
-    OPEN("OPEN", "Open. Anyone can join your party."),
-    INVITE_ONLY("INVITE_ONLY", "Invite only. Only people you invite can join."),
-    CLOSED("CLOSED", "Closed. Nobody can join.");
+    OPEN("OPEN", "anyone can join your party"),
+    INVITE_ONLY("INVITE_ONLY", "only people you invite can join your party"),
+    CLOSED("CLOSED", "nobody can join your party");
 
     companion object {
         fun byWire(value: String?): Joinability? = values().firstOrNull { it.wire == value }
@@ -30,9 +30,9 @@ enum class Joinability(val wire: String, val spoken: String) {
 }
 
 enum class InvitePermission(val wire: String, val spoken: String) {
-    ANYONE("Anyone", "Anyone can invite to the party."),
-    ANY_MEMBER("AnyMember", "Any member can invite to the party."),
-    LEADER("Leader", "Only the leader can invite.");
+    ANYONE("Anyone", "anyone in the party"),
+    ANY_MEMBER("AnyMember", "any party member"),
+    LEADER("Leader", "only the leader");
 
     companion object {
         fun byWire(value: String?): InvitePermission? = values().firstOrNull { it.wire == value }
@@ -51,11 +51,12 @@ data class PartyPrivacyState(
     /** What TalkBack reads for the current state. */
     val spoken: String
         get() {
-            val join = joinability?.let { "Joinability: ${it.spoken}" } ?: "Joinability: unknown."
-            val invite = invitePermission?.let { "Invites: ${it.spoken}" }
-                ?: "Invites: unknown."
+            val join = joinability?.let { "Who can join: ${it.spoken}. " }
+                ?: "Who can join: not known yet. "
+            val invite = invitePermission?.let { "Who can invite: ${it.spoken}. " }
+                ?: "Who can invite: not known yet. "
             val leader = if (isCaptain) "You are the party leader." else "You are not the party leader."
-            return "$join $invite $leader"
+            return join + invite + leader
         }
 }
 
@@ -131,24 +132,40 @@ class PartyPrivacy(
     /** Read the party: its id, revision, your role, and both privacy settings. */
     fun read(): Result<PartyPrivacyState> {
         val token = tokenProvider()
-            ?: return Result.failure(IllegalStateException("Sign in first."))
+            ?: return Result.failure(
+                IllegalStateException("Not signed in to Epic. Sign in to Epic first.")
+            )
         val accountId = accountIdProvider()
-            ?: return Result.failure(IllegalStateException("Sign in first."))
+            ?: return Result.failure(
+                IllegalStateException("Not signed in to Epic. Sign in to Epic first.")
+            )
         return try {
             val user = transport.send(userPartyRequest(accountId, token))
             if (user.status != 200) {
-                return Result.failure(IllegalStateException("Epic answered ${user.status} for your party."))
+                return Result.failure(
+                    IllegalStateException(
+                        "The party service answered ${user.status}. Refresh the party, then try again."
+                    )
+                )
             }
             val partyId = partyIdIn(user.body)
                 ?: return Result.failure(IllegalStateException("You are not in a party right now."))
             val party = transport.send(partyRequest(partyId, token))
             if (party.status != 200) {
-                return Result.failure(IllegalStateException("Epic answered ${party.status} for the party."))
+                return Result.failure(
+                    IllegalStateException(
+                        "The party service answered ${party.status}. Refresh the party, then try again."
+                    )
+                )
             }
             Result.success(stateOf(partyId, party.body, accountId))
         } catch (e: Exception) {
             val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-            Result.failure(IllegalStateException("Cannot read the party: $reason"))
+            Result.failure(
+                IllegalStateException(
+                    "The party could not be read: $reason. Check your connection, then try again."
+                )
+            )
         }
     }
 
@@ -158,14 +175,26 @@ class PartyPrivacy(
      */
     fun set(joinability: Joinability, invite: InvitePermission): PrivacyReport {
         val token = tokenProvider()
-            ?: return PrivacyReport(false, "Sign in first. Nothing was sent.", "no token")
+            ?: return PrivacyReport(
+                false,
+                "Not signed in to Epic, so nothing was sent. Sign in to Epic first.",
+                "no token"
+            )
         val accountId = accountIdProvider()
-            ?: return PrivacyReport(false, "Sign in first. Nothing was sent.", "no account id")
+            ?: return PrivacyReport(
+                false,
+                "Not signed in to Epic, so nothing was sent. Sign in to Epic first.",
+                "no account id"
+            )
 
         val before = read().getOrElse { error ->
+            // Say what the read found, then that nothing was sent. A party read
+            // that fails on the connection is named as such by read().
+            val reason = error.message?.takeIf { it.isNotBlank() }
+                ?: "The party could not be read. Refresh the party, then try again."
             return PrivacyReport(
                 false,
-                "Cannot read the party, so nothing was sent. ${error.message}",
+                "$reason Nothing was sent.",
                 "read failed: ${error.message}"
             )
         }
@@ -182,12 +211,12 @@ class PartyPrivacy(
             transport.send(patch)
         } catch (e: Exception) {
             val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-            return PrivacyReport(false, "The privacy did not change. The request failed: $reason", reason)
+            return PrivacyReport(false, "The party privacy did not change. The request failed: $reason", reason)
         }
         if (response.status !in 200..204) {
             return PrivacyReport(
                 false,
-                "The privacy did not change. " + epicReason(response.status, response.body),
+                "The party privacy did not change. " + epicReason(response.status, response.body),
                 "party=${before.partyId} HTTP ${response.status}"
             )
         }
@@ -198,7 +227,8 @@ class PartyPrivacy(
             if (party.status != 200) {
                 return PrivacyReport(
                     false,
-                    "Epic accepted the change but the read-back failed with ${party.status}, so it is not confirmed.",
+                    "Epic accepted the change, but the party could not be read back, " +
+                        "so it is not confirmed. Refresh the party to check.",
                     "party=${before.partyId} read-back HTTP ${party.status}"
                 )
             }
@@ -207,7 +237,8 @@ class PartyPrivacy(
             val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             return PrivacyReport(
                 false,
-                "Epic accepted the change but the read-back failed, so it is not confirmed: $reason",
+                "Epic accepted the change, but the party could not be read back, " +
+                    "so it is not confirmed. Refresh the party to check: $reason",
                 "party=${before.partyId} read-back failed: $reason"
             )
         }
@@ -230,7 +261,7 @@ class PartyPrivacy(
             )
             inviteOk -> PrivacyReport(
                 false,
-                "The invite permission changed, but joinability did not stick. ${after.spoken}",
+                "Who can invite changed, but who can join did not stick. ${after.spoken}",
                 detail
             )
             else -> PrivacyReport(
