@@ -1,0 +1,72 @@
+package com.fortnitecloudsync.data
+
+/** The three parts of the Item shop tab. */
+enum class ShopPart(val label: String) {
+    DAILY("Daily"),
+    FEATURED("Featured"),
+    PURCHASES("Purchases");
+
+    val spoken: String get() = "$label part of the item shop"
+}
+
+/** One line in the shop list. The list only browses: a tap opens the entry. */
+data class ShopLine(
+    val offerId: String,
+    val name: String,
+    val priceText: String,
+    val price: Int?,
+    val owned: Boolean
+)
+
+/** One purchase in the history. */
+data class ShopPurchaseLine(
+    val purchaseId: String,
+    val name: String,
+    val day: String,
+    val totalText: String
+)
+
+/** Everything the Item shop tab draws. The view model owns it. */
+data class ShopUiState(
+    val loaded: Boolean = false,
+    val busy: Boolean = false,
+    val part: ShopPart = ShopPart.DAILY,
+    val query: String = "",
+    val daily: List<ShopLine> = emptyList(),
+    val featured: List<ShopLine> = emptyList(),
+    // The list for the part that is open, after the search.
+    val lines: List<ShopLine> = emptyList(),
+    // The open entry, when one is open. The list never buys.
+    val openOfferId: String? = null,
+    val openName: String = "",
+    val openPrice: Int? = null,
+    val openPriceText: String = "",
+    val openOwned: Boolean = false,
+    // The second question. Only its Buy press sends the call.
+    val askingBuy: Boolean = false,
+    val purchases: List<ShopPurchaseLine> = emptyList(),
+    val purchasesBusy: Boolean = false,
+    val refundsUsed: Int = 0,
+    // The purchase whose refund question is open.
+    val refunding: String? = null,
+    val notice: String = "",
+    val noticeId: Long = 0L
+)
+
+/** Every shop action the screen can take. The screen only draws and calls these. */
+data class ShopActions(
+    val load: () -> Unit = {},
+    val refresh: () -> Unit = {},
+    val part: (ShopPart) -> Unit = {},
+    val query: (String) -> Unit = {},
+    val open: (String) -> Unit = {},
+    val close: () -> Unit = {},
+    /** First press: says the item and the price, and opens the question. */
+    val buy: () -> Unit = {},
+    /** Second press: the only press that sends a buy. */
+    val confirmBuy: () -> Unit = {},
+    val cancelBuy: () -> Unit = {},
+    val askRefund: (String) -> Unit = {},
+    val confirmRefund: () -> Unit = {},
+    val cancelRefund: () -> Unit = {}
+)

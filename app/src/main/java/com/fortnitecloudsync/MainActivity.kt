@@ -21,11 +21,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fortnitecloudsync.data.AppBackend
 import com.fortnitecloudsync.data.LockerActions
+import com.fortnitecloudsync.data.ShopActions
 import com.fortnitecloudsync.ui.LockerViewModel
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
 import com.fortnitecloudsync.ui.ShellActions
 import com.fortnitecloudsync.ui.ShellScreen
+import com.fortnitecloudsync.ui.ShopViewModel
 import com.fortnitecloudsync.ui.WebLoginScreen
 import com.fortnitecloudsync.ui.theme.FortniteCloudTheme
 
@@ -50,6 +52,8 @@ class MainActivity : ComponentActivity() {
                     val state by viewModel.state.collectAsStateWithLifecycle()
                     val lockerViewModel: LockerViewModel = viewModel()
                     val lockerState by lockerViewModel.state.collectAsStateWithLifecycle()
+                    val shopViewModel: ShopViewModel = viewModel()
+                    val shopState by shopViewModel.state.collectAsStateWithLifecycle()
                     var showWebLogin by remember { mutableStateOf(false) }
                     var quickSwitchDone by remember { mutableStateOf(false) }
 
@@ -143,6 +147,21 @@ class MainActivity : ComponentActivity() {
                                 usePreset = { index -> lockerViewModel.usePreset(index) },
                                 unarchive = { id -> lockerViewModel.unarchive(id) },
                                 unarchiveAll = { lockerViewModel.unarchiveAll() }
+                            ),
+                            shop = shopState,
+                            shopActions = ShopActions(
+                                load = { shopViewModel.load() },
+                                refresh = { shopViewModel.refresh() },
+                                part = { part -> shopViewModel.part(part) },
+                                query = { text -> shopViewModel.query(text) },
+                                open = { id -> shopViewModel.open(id) },
+                                close = { shopViewModel.close() },
+                                buy = { shopViewModel.buy() },
+                                confirmBuy = { shopViewModel.confirmBuy() },
+                                cancelBuy = { shopViewModel.cancelBuy() },
+                                askRefund = { id -> shopViewModel.askRefund(id) },
+                                confirmRefund = { shopViewModel.confirmRefund() },
+                                cancelRefund = { shopViewModel.cancelRefund() }
                             )
                         )
                     }

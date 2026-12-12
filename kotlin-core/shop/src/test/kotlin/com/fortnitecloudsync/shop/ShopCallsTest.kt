@@ -1,0 +1,143 @@
+package com.fortnitecloudsync.shop
+
+import com.fortnitecloudsync.eosparties.PartyRequest
+import com.fortnitecloudsync.eosparties.PartyResponse
+import com.fortnitecloudsync.eosparties.PartyTransport
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// Fake ids and items only.
+private const val ME = "0123456789abcdef0123456789abcdef"
+private const val TOKEN = "eg1-token"
+
+private class ScriptedShop(vararg answers: PartyResponse) : PartyTransport {
+    private val queue = answers.toMutableList()
+    val requests = mutableListOf<PartyRequest>()
+
+    override fun send(request: PartyRequest): PartyResponse {
+        requests.add(request)
+        return if (queue.isEmpty()) PartyResponse(200, "{}") else queue.removeAt(0)
+    }
+}
+
+private fun callsApi(transport: PartyTransport) = ShopApi(
+    transport = transport,
+    accessToken = { TOKEN },
+    accountId = ME,
+    newCorrelationId = { "correlation-id-for-test" }
+)
+
+// The history as common_core keeps it: a stat with refunds used and purchases.
+private const val HISTORY = """
+{"profileChanges":[{"profile":{"stats":{
+ "mtx_purchase_history":"{\"refundsUsed\":14,\"purchases\":[{\"purchaseId\":\"purchase-old\",\"purchaseDate\":\"2026-11-02T09:00:00.000Z\",\"undoTimeout\":\"2026-11-02T09:10:00.000Z\",\"freeRefundEligible\":true,\"lootResult\":{\"itemType\":\"AthenaBackpack:backpack_old\",\"quantity\":1,\"itemGuid\":\"guid-old\",\"itemProfile\":\"athena\"},\"totalMtxPaid\":800,\"mtxDetails\":[{\"quantity\":1,\"templateId\":\"Currency:MtxPurchased\",\"platform\":\"Windows\"}],\"offerId\":\"v2:/old\"},{\"purchaseId\":\"purchase-new\",\"purchaseDate\":\"2026-12-10T18:00:00.000Z\",\"undoTimeout\":\"2026-12-10T18:10:00.000Z\",\"freeRefundEligible\":false,\"lootResult\":{\"itemType\":\"AthenaCharacter:character_new\",\"quantity\":1,\"itemGuid\":\"guid-new\",\"itemProfile\":\"athena\"},\"totalMtxPaid\":1500,\"mtxDetails\":[{\"quantity\":1,\"templateId\":\"Currency:MtxPurchased\",\"platform\":\"Windows\"}],\"offerId\":\"v2:/new\"}]}",
+ "attributes":{}}}}]}
+"""
+
+class ShopCallsTest {
+
+    @Test
+    fun the_catalog_read_is_the_storefront_route() {
+        val transport = ScriptedShop(
+            PartyResponse(200, "{\"storefronts\":[{\"name\":\"BRDailyStorefront\",\"catalogEntries\":[]}]}")
+        )
+
+        ShopService(callsApi(transport)).catalog()
+
+        val request = transport.requests.single()
+        assertEquals("GET", request.method)
+        assertEquals(
+            "https://fortnite-public-service-prod11.ol.epicgames.com/fortnite/api/storefront/v2/catalog",
+            request.url
+        )
+        assertEquals("Bearer $TOKEN", request.headers["Authorization"])
+        assertEquals(null, request.body)
+    }
+
+    @Test
+    fun the_catalog_body_is_read_into_offers() {
+        val body = """
+        {"storefronts":[{"name":"BRDailyStorefront","catalogEntries":[
+          {"offerId":"v2:/aaa111","devName":"[VIRTUAL]1 x The Best Cat for 1200 MtxCurrency",
+           "offerType":"StaticPrice","prices":[{"currencyType":"MtxCurrency","regularPrice":1500,"finalPrice":1200}],
+           "itemGrants":[{"templateId":"AthenaBackpack:backpack_bestcat"}]}]}]}
+        """
+        val transport = ScriptedShop(PartyResponse(200, body))
+
+        val catalog = ShopService(callsApi(transport)).catalog()
+
+        val offer = catalog.daily.single()
+        assertEquals("The Best Cat", offer.name)
+        assertEquals("1,200 V-Bucks", offer.spokenPrice)
+        assertEquals(listOf("athenabackpack:backpack_bestcat"), offer.itemIds)
+    }
+
+    @Test
+    fun the_history_is_read_from_common_core_with_the_refunds_used() {
+        val transport = ScriptedShop(PartyResponse(200, HISTORY))
+
+        val history = ShopService(callsApi(transport)).history()
+
+        val request = transport.requests.single()
+        assertEquals("POST", request.method)
+        assertEquals(
+            "https://fortnite-public-service-prod11.ol.epicgames.com/fortnite/api/game/v2/profile/" +
+                "$ME/client/QueryProfile?profileId=common_core&rvn=-1",
+            request.url
+        )
+        assertEquals("{}", request.body)
+        assertEquals(14, history.refundsUsed)
+        assertEquals(listOf("purchase-old", "purchase-new"), history.purchases.map { it.purchaseId })
+    }
+
+    @Test
+    fun a_purchase_line_has_its_day_its_name_and_its_price() {
+        val purchase = PurchaseHistory.parse(HISTORY).purchases.single { it.purchaseId == "purchase-new" }
+
+        assertEquals("2026-12-10", purchase.spokenDate)
+        assertEquals("character new", purchase.name)
+        assertEquals("1,500 V-Bucks", purchase.spokenTotal)
+        assertEquals("v2:/new", purchase.offerId)
+        assertEquals(false, purchase.freeRefundEligible)
+    }
+
+    @Test
+    fun the_purchases_screen_shows_the_newest_first() {
+        assertEquals(
+            listOf("purchase-new", "purchase-old"),
+            PurchaseHistory.parse(HISTORY).latest(5).map { it.purchaseId }
+        )
+        assertEquals(listOf("purchase-new"), PurchaseHistory.parse(HISTORY).latest(1).map { it.purchaseId })
+    }
+
+    @Test
+    fun a_profile_without_the_history_is_empty_and_not_a_failure() {
+        val transport = ScriptedShop(PartyResponse(200, "{\"profileChanges\":[{\"profile\":{\"stats\":{}}}]}"))
+
+        val history = ShopService(callsApi(transport)).history()
+
+        assertEquals(0, history.refundsUsed)
+        assertTrue(history.purchases.isEmpty())
+    }
+
+    @Test
+    fun a_buy_is_only_sent_with_the_price_the_shop_named() {
+        val transport = ScriptedShop(PartyResponse(200, "{}"))
+        val guard = BuyGuard()
+        guard.ask(
+            ShopOffer(
+                offerId = "v2:/aaa111",
+                devName = "[VIRTUAL]1 x The Best Cat for 1200 MtxCurrency",
+                offerType = "StaticPrice",
+                prices = listOf(ShopPrice("MtxCurrency", 1500, 1200)),
+                itemIds = emptyList(),
+                categories = emptyList()
+            )
+        )
+
+        ShopService(callsApi(transport)).purchase(guard.confirm()!!)
+
+        assertTrue(transport.requests.single().body!!.contains("\"expectedTotalPrice\":1200"))
+    }
+}

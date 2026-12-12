@@ -1,0 +1,163 @@
+package com.fortnitecloudsync.shop
+
+import com.fortnitecloudsync.eosparties.Json
+import com.fortnitecloudsync.locker.LockerName
+
+// One purchase in the history:
+// {purchaseId, purchaseDate, undoTimeout, freeRefundEligible, lootResult, totalMtxPaid, mtxDetails, offerId}.
+data class ShopPurchase(
+    val purchaseId: String,
+    val purchaseDate: String,
+    val itemType: String,
+    val totalMtxPaid: Int,
+    val freeRefundEligible: Boolean,
+    val offerId: String
+) {
+    /** What it was, said in plain words from the item type. */
+    val name: String get() = LockerName.tidy(itemType)
+
+    /** `1,200 V-Bucks`. */
+    val spokenTotal: String get() = ShopName.vbucks(totalMtxPaid)
+
+    /** The day only: `2026-12-01`. */
+    val spokenDate: String get() = purchaseDate.take(10)
+}
+
+// common_core's stats.mtx_purchase_history: the refunds used and the purchases.
+data class PurchaseHistory(
+    val refundsUsed: Int,
+    val purchases: List<ShopPurchase>
+) {
+    /** The newest few purchases, for the Purchases screen. */
+    fun latest(count: Int): List<ShopPurchase> = purchases
+        .sortedByDescending { it.purchaseDate }
+        .take(count)
+
+    companion object {
+        const val LATEST = 5
+        const val STAT = "mtx_purchase_history"
+        val EMPTY = PurchaseHistory(0, emptyList())
+
+        /**
+         * Read the common_core profile. The history sits in
+         * `profileChanges[0].profile.stats.mtx_purchase_history`. Some profiles
+         * keep that stat as a string, so both shapes are read.
+         */
+        fun parse(text: String): PurchaseHistory {
+            val root = runCatching { Json.mapOrNull(Json.parse(text)) }.getOrNull()
+                ?: return EMPTY
+            val stats = Json.listOrNull(root["profileChanges"]).orEmpty()
+                .mapNotNull { Json.mapOrNull(it) }
+                .mapNotNull { change -> Json.mapOrNull(change["profile"])?.let { Json.mapOrNull(it["stats"]) } }
+                .firstOrNull()
+                ?: return EMPTY
+
+            val raw = stats[STAT]
+            val history = when (raw) {
+                is String -> runCatching { Json.mapOrNull(Json.parse(raw)) }.getOrNull()
+                else -> Json.mapOrNull(raw)
+            } ?: return EMPTY
+
+            return PurchaseHistory(
+                refundsUsed = ShopNumbers.int(history["refundsUsed"]) ?: 0,
+                purchases = Json.listOrNull(history["purchases"]).orEmpty().mapNotNull { entry ->
+                    purchase(entry)
+                }
+            )
+        }
+
+        private fun purchase(raw: Any?): ShopPurchase? {
+            val entry = Json.mapOrNull(raw) ?: return null
+            val purchaseId = Json.text(entry["purchaseId"]).orEmpty()
+            if (purchaseId.isBlank()) return null
+            val loot = Json.mapOrNull(entry["lootResult"])
+            return ShopPurchase(
+                purchaseId = purchaseId,
+                purchaseDate = Json.text(entry["purchaseDate"]).orEmpty(),
+                itemType = loot?.let { Json.text(it["itemType"]) }.orEmpty(),
+                totalMtxPaid = ShopNumbers.int(entry["totalMtxPaid"]) ?: 0,
+                freeRefundEligible = entry["freeRefundEligible"] == true,
+                offerId = Json.text(entry["offerId"]).orEmpty()
+            )
+        }
+    }
+}
+
+/**
+ * The item shop calls.
+ *
+ * A buy needs a [ConfirmedBuy], which only [BuyGuard] makes after the second
+ * press. A refund needs a purchase he picked, and the screen asks once before
+ * the call goes.
+ */
+class ShopService(private val api: ShopApi) {
+
+    /** The whole catalog, about 1.7 MB. */
+    fun catalog(): ShopCatalog {
+        val response = api.request("GET", api.catalogUrl(), null, "reading the item shop")
+        return ShopCatalog.parse(response.body)
+    }
+
+    /** The purchase history and the refunds used, from common_core. */
+    fun history(): PurchaseHistory {
+        val response = api.request(
+            "POST", api.mcpUrl(ShopApi.QUERY_PROFILE), "{}", "reading your purchases"
+        )
+        return PurchaseHistory.parse(response.body)
+    }
+
+    /** Buy one offer, for the price the shop named. */
+    fun purchase(buy: ConfirmedBuy): ShopPurchaseResult {
+        val offer = buy.offer
+        val price = offer.vbucks
+            ?: throw ShopException.fromMessage(null, "That item has no V-Bucks price, so I cannot buy it.")
+        api.request(
+            method = "POST",
+            url = api.mcpUrl(ShopApi.PURCHASE),
+            body = purchaseBody(offer.offerId, price),
+            operation = "buying that item"
+        )
+        return ShopPurchaseResult(name = offer.name, price = price)
+    }
+
+    /** Refund one purchase, with the body Epic documents for it. */
+    fun refund(purchase: ShopPurchase) {
+        api.request(
+            method = "POST",
+            url = api.mcpUrl(ShopApi.REFUND),
+            body = refundBody(purchase.purchaseId),
+            operation = "refunding that purchase"
+        )
+    }
+
+    companion object {
+
+        /** The documented buy body. expectedTotalPrice is the price the screen said. */
+        fun purchaseBody(offerId: String, price: Int): String = Json.write(
+            linkedMapOf<String, Any?>(
+                "offerId" to offerId,
+                "purchaseQuantity" to 1,
+                "currency" to "MtxCurrency",
+                "currencySubType" to "",
+                "expectedTotalPrice" to price,
+                "gameContext" to "GameContext: Frontend.CatabaScreen"
+            )
+        )
+
+        /** The documented refund body. */
+        fun refundBody(purchaseId: String): String = Json.write(
+            linkedMapOf<String, Any?>(
+                "purchaseId" to purchaseId,
+                "quickReturn" to true,
+                "gameContext" to "Frontend.AthenaLobby"
+            )
+        )
+    }
+}
+
+// What a finished buy says. The new item is never equipped here: equipping it
+// would void the refund, so the Locker tab is the only place that equips.
+data class ShopPurchaseResult(val name: String, val price: Int) {
+    val sentence: String
+        get() = "Bought $name for ${ShopName.vbucks(price)}. It stays unequipped until you choose it in Locker."
+}

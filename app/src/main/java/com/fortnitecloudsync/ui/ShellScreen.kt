@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -38,6 +39,8 @@ import com.fortnitecloudsync.data.LockerActions
 import com.fortnitecloudsync.data.LockerUiState
 import com.fortnitecloudsync.data.ResultDetail
 import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.ShopActions
+import com.fortnitecloudsync.data.ShopUiState
 import com.fortnitecloudsync.data.ShellTabs
 import com.fortnitecloudsync.data.Wording
 import com.fortnitecloudsync.eosparties.Friend
@@ -89,18 +92,21 @@ data class ShellActions(
 )
 
 /**
- * The whole app after sign-in: five bottom tabs, and every one of them starts with
+ * The whole app after sign-in: six bottom tabs, and every one of them starts with
  * the same spoken status line before any button.
  *
  * Nothing sits behind a drawer or a long press. The team size question, the party
- * actions, the chat, the locker and every setting are plain buttons with spoken labels.
+ * actions, the chat, the locker, the item shop and every setting are plain buttons
+ * with spoken labels.
  */
 @Composable
 fun ShellScreen(
     state: AppState,
     actions: ShellActions,
     locker: LockerUiState = LockerUiState(),
-    lockerActions: LockerActions = LockerActions()
+    lockerActions: LockerActions = LockerActions(),
+    shop: ShopUiState = ShopUiState(),
+    shopActions: ShopActions = ShopActions()
 ) {
     val view = LocalView.current
 
@@ -164,6 +170,8 @@ fun ShellScreen(
 
                     ShellTab.LOCKER -> LockerTab(locker, lockerActions)
 
+                    ShellTab.SHOP -> ShopTab(shop, shopActions)
+
                     ShellTab.SETTINGS -> SettingsRoot(state, actions)
 
                     ShellTab.ACCOUNT -> AccountTab(state, actions)
@@ -177,6 +185,7 @@ private fun tabIcon(tab: ShellTab) = when (tab) {
     ShellTab.MODE -> Icons.Filled.SportsEsports
     ShellTab.PARTY -> Icons.Filled.Group
     ShellTab.LOCKER -> Icons.Filled.Checkroom
+    ShellTab.SHOP -> Icons.Filled.Storefront
     ShellTab.SETTINGS -> Icons.Filled.Settings
     ShellTab.ACCOUNT -> Icons.Filled.AccountCircle
 }

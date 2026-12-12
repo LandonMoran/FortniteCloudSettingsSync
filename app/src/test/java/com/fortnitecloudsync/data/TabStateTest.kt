@@ -7,12 +7,18 @@ import org.junit.Test
 class TabStateTest {
 
     @Test
-    fun there_are_exactly_five_tabs_in_order() {
+    fun there_are_exactly_six_tabs_in_order() {
         assertEquals(
-            listOf("Mode", "Party", "Locker", "Settings", "Account"),
+            listOf("Mode", "Party", "Locker", "Item shop", "Settings", "Account"),
             ShellTabs.all.map { it.label }
         )
-        assertEquals(5, ShellTabs.all.size)
+        assertEquals(6, ShellTabs.all.size)
+    }
+
+    @Test
+    fun the_item_shop_sits_right_after_the_locker() {
+        assertEquals(ShellTab.LOCKER.ordinal + 1, ShellTab.SHOP.ordinal)
+        assertEquals("Item shop tab", ShellTab.SHOP.spoken)
     }
 
     @Test
