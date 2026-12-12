@@ -1,0 +1,163 @@
+package com.fortnitecloudsync.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.AppSettings
+import com.fortnitecloudsync.data.AppSettingsStore
+import com.fortnitecloudsync.data.AuthRepository
+import com.fortnitecloudsync.data.CloudStorageRepository
+import com.fortnitecloudsync.data.DownloadSaver
+import com.fortnitecloudsync.data.InvitePermission
+import com.fortnitecloudsync.data.Joinability
+import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.GameMode
+import com.fortnitecloudsync.data.ModeSwitch
+import com.fortnitecloudsync.data.PartyChanges
+import com.fortnitecloudsync.data.PartyPrivacy
+import com.fortnitecloudsync.data.PartyStatusLine
+import com.fortnitecloudsync.data.ResultDetail
+import com.fortnitecloudsync.data.SharedPreferencesAppSettingsStore
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.data.ShellState
+import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.StatusCache
+import com.fortnitecloudsync.data.TeamSize
+import com.fortnitecloudsync.data.UsualMode
+import com.fortnitecloudsync.data.Wording
+import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.token.SessionKeeper
+import com.fortnitecloudsync.data.token.SignInProof
+import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.SettingsGroup
+import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloud.discovery.ModeSearch
+import com.fortnitecloud.discovery.UrlConnectionTransport as DiscoveryTransport
+import com.fortnitecloudsync.eosparties.AcceptPartyInvite
+import com.fortnitecloudsync.eosparties.EosPartyApi
+import com.fortnitecloudsync.eosparties.FetchPartyState
+import com.fortnitecloudsync.eosparties.Friend
+import com.fortnitecloudsync.eosparties.Friends
+import com.fortnitecloudsync.eosparties.InvitePartyMember
+import com.fortnitecloudsync.eosparties.KickPartyMember
+import com.fortnitecloudsync.eosparties.PartyException
+import com.fortnitecloudsync.eosparties.PartyInvite
+import com.fortnitecloudsync.eosparties.PartyJoinRequest
+import com.fortnitecloudsync.eosparties.PartyState
+import com.fortnitecloudsync.eosparties.PromotePartyMember
+import com.fortnitecloudsync.eosparties.RequestToJoinParty
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import com.fortnitecloudsync.partysocial.ChatApi
+import com.fortnitecloudsync.partysocial.ChatException
+import com.fortnitecloudsync.partysocial.ChatKey
+import com.fortnitecloudsync.partysocial.ChatKeyStore
+import com.fortnitecloudsync.partysocial.ChatMessage
+import com.fortnitecloudsync.partysocial.EpicChat
+import com.fortnitecloudsync.partysocial.Whisper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/** The app settings. One write per change, then one sentence. */
+abstract class MainViewModelAppSettings(application: Application) : MainViewModelChat(application) {
+
+    // App settings ----------------------------------------------------------------
+
+    fun openSettingsPane(pane: SettingsPane) {
+        _state.value = _state.value.copy(settingsPane = pane)
+    }
+
+    fun setAnnounceStatusOnOpen(on: Boolean) = updateSettings(
+        { it.copy(announceStatusOnOpen = on) },
+        "Say the status line when the app opens is ${said(on)}."
+    )
+
+    fun setResultDetail(detail: ResultDetail) = updateSettings(
+        { it.copy(resultDetail = detail) },
+        "Search result detail is ${detail.spoken}."
+    )
+
+    fun setResultsPerPage(size: Int) {
+        val chosen = if (size in AppSettings.PAGE_CHOICES) size else AppSettings.DEFAULT.resultsPerPage
+        updateSettings({ it.copy(resultsPerPage = chosen) }, "Results per page is $chosen.")
+    }
+
+    fun setAskBeforeSwitch(on: Boolean) = updateSettings(
+        { it.copy(askBeforeSwitch = on) },
+        "Ask before switching mode is ${said(on)}."
+    )
+
+    fun setAnnounceJoinLeave(on: Boolean) = updateSettings(
+        { it.copy(announceJoinLeave = on) },
+        "Tell me when someone joins or leaves my party is ${said(on)}."
+    )
+
+    fun setVibrateOnSwitch(on: Boolean) = updateSettings(
+        { it.copy(vibrateOnSwitch = on) },
+        "Confirm a switch with a short vibration is ${said(on)}."
+    )
+
+    fun setWording(wording: Wording) = updateSettings(
+        { it.copy(wording = wording) },
+        "Wording is ${wording.spoken}."
+    )
+
+    /** Save one setting, rebuild the status line in the new wording, and say it. */
+    internal fun updateSettings(change: (AppSettings) -> AppSettings, sentence: String) {
+        settings = change(settings)
+        settingsStore.write(settings)
+        val account = Session.accountId().orEmpty()
+        val line = if (partyState.party == null) {
+            PartyStatusLine.noParty(usual, settings.wording)
+        } else {
+            PartyStatusLine.text(partyState, account, usual, settings.wording)
+        }
+        StatusCache.save(getApplication(), line, usual)
+        _state.value = _state.value.copy(appSettings = settings, statusLine = line)
+        speak(sentence)
+    }
+
+    internal fun said(value: Boolean): String = if (value) "on" else "off"
+
+    // The rest of the party actions -------------------------------------------------
+
+    fun leaveParty() {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            val partyId = _state.value.partyId
+            if (partyId.isBlank()) {
+                speak("You are not in a party.")
+                return@launchWithLoading
+            }
+            try {
+                withContext(Dispatchers.IO) { KickPartyMember(api).leave(partyId) }
+                lastMembers = emptyMap()
+                partyReadOnce = false
+                speak("You left the party.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("You did not leave the party. Check your connection, then try again.")
+            }
+        }
+    }
+}
