@@ -1,0 +1,67 @@
+name: endpoint-catalog
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [endpoint-intelligence]
+    paths:
+      - 'endpoint-intelligence/tools/**'
+      - 'endpoint-intelligence/sources.txt'
+      - '.github/workflows/endpoint-catalog.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          ref: endpoint-intelligence
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Clone the source repositories
+        working-directory: endpoint-intelligence
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/LeleDerGrasshalmi/FortniteEndpointsDocumentation.git repo
+          while read -r url; do
+            case "$url" in ''|'#'*) continue ;; esac
+            name=$(printf '%s' "$url" | sed -E 's#^https://gist\.github\.com/##; s#^https://github\.com/##; s#\.git$##')
+            dir=$(printf '%s' "$name" | tr '/' '_')
+            case "$url" in *gist.github.com*) dir="gist_$(printf '%s' "$name" | cut -d/ -f1)" ;; esac
+            git clone --depth 1 "$url" "sources/$dir"
+          done < sources.txt
+
+      - name: Run the parsers
+        working-directory: endpoint-intelligence
+        run: |
+          set -e
+          test -f tools/parse_repo.py || { echo 'tools/parse_repo.py is missing: the parsers were not transferred to this branch yet'; exit 1; }
+          python tools/parse_repo.py
+          python tools/collect_external.py
+          python tools/merge_external.py
+          python tools/merge_agents.py
+          python tools/merge_eos_batch.py
+          python tools/build_login_report.py
+          python tools/build_reports.py
+
+      - name: Commit the generated files
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add endpoint-intelligence/endpoint_catalog.json endpoint-intelligence/ENDPOINT_CATALOG.md endpoint-intelligence/ENDPOINT_STATISTICS.md endpoint-intelligence/UNKNOWN_ENDPOINTS.md endpoint-intelligence/LOGIN_REQUIRED_ENDPOINTS.md endpoint-intelligence/NEW_SOURCES_ENDPOINTS.md endpoint-intelligence/index.html
+          if git diff --cached --quiet; then
+            echo 'no changes to commit'
+            exit 0
+          fi
+          git commit -m 'Rebuild endpoint catalog from sources'
+          git push origin HEAD:endpoint-intelligence

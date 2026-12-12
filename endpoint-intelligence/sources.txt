@@ -1,0 +1,19 @@
+# Public repositories the parsers read. One clone URL per line.
+# The docs repo goes to endpoint-intelligence/repo; every other URL goes to
+# endpoint-intelligence/sources/<owner>_<name>.
+https://github.com/LeleDerGrasshalmi/FortniteEndpointsDocumentation.git
+https://github.com/MixV2/EpicResearch.git
+https://github.com/dippyshere/battle-breakers-documentation.git
+https://github.com/fnbrjs/fnbr.js.git
+https://github.com/xMistt/rebootpy.git
+https://github.com/Squiddleton/Epic.git
+https://github.com/legendary-gl/legendary.git
+https://github.com/AchetaGames/egs-api-rs.git
+https://github.com/jryd/fortnite.git
+https://github.com/RobertoGraham/fortnite-2.git
+https://gist.github.com/PsychoPast/99e8907af938d71e934b2a9c7c3538fd.git
+https://github.com/Lawin0129/LawinServerV2.git
+https://github.com/Project-Reload/Reload-Backend.git
+https://github.com/Aorux01/Neodyme.git
+https://github.com/zinx28/FortServer.git
+https://github.com/WorkingRobot/EGL3.git
