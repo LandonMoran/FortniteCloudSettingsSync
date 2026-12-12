@@ -12,6 +12,9 @@
 package com.fortnitecloud.epic
 
 import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -30,6 +33,21 @@ const val AUTHORIZATION_URL =
  * from the environment that recorded `src/test/resources/fixtures/epic/http_cases.json`.
  */
 const val PYTHON_REQUESTS_USER_AGENT = "python-requests/2.34.2"
+
+/**
+ * The form body a token refresh sends.
+ *
+ * Python has no refresh call, so the reference is the token request it does send: the same
+ * fields in the same order, encoded by `urllib.parse.urlencode`. `urlencode` writes a space as
+ * `+` and leaves `~` alone; `URLEncoder` writes `+` as `%20`, which is a different body.
+ */
+fun refreshTokenBody(refreshToken: String): String = PyText.urlEncode(
+    listOf(
+        "grant_type" to "refresh_token",
+        "refresh_token" to refreshToken,
+        "token_type" to "eg1",
+    )
+)
 
 class EpicGamesAuth(
     clientIdValue: String = EPIC_CLIENT_ID,
@@ -114,20 +132,24 @@ class EpicGamesAuth(
             return false to "Authentication failed: Missing token or account ID"
         }
 
-        var errorMessage: String
+        // Python reads the error body as a dict and formats it with an f-string, so the
+        // truthiness and the text of each field decide the sentence. A null, false, zero or
+        // empty `errorCode` adds no `[code]`, and a number keeps its own text (`500`, not
+        // `500.0`), which is why the body is read as JSON elements here, not as doubles.
+        val errorText = response.text()
         val errorData = try {
-            parseObject(response.text())
+            Gson().fromJson(errorText, JsonObject::class.java)
         } catch (error: Exception) {
             null
         }
-        if (errorData != null) {
-            val rawMessage = if (errorData.containsKey("errorMessage")) errorData["errorMessage"] else "Unknown error"
-            errorMessage = PyText.str(rawMessage)
-            val rawCode = if (errorData.containsKey("errorCode")) errorData["errorCode"] else ""
-            val errorCode = PyText.str(rawCode)
-            if (errorCode.isNotEmpty()) errorMessage = "$errorMessage [$errorCode]"
+        var errorMessage: String
+        if (errorData != null && errorData.isJsonObject) {
+            errorMessage = if (errorData.has("errorMessage")) pyStr(errorData.get("errorMessage")) else "Unknown error"
+            if (pyTruthy(errorData.get("errorCode"))) {
+                errorMessage = "$errorMessage [${pyStr(errorData.get("errorCode"))}]"
+            }
         } else {
-            errorMessage = response.text()
+            errorMessage = errorText
         }
         return false to "Authentication failed: ${response.status}\nError: $errorMessage"
     }
@@ -150,7 +172,10 @@ class EpicGamesAuth(
 
     /** True only when Epic answers 200. There is no refresh request here, as in the Python. */
     fun verifyToken(): Boolean {
-        val token = accessToken ?: return false
+        // Python tests `if not self.access_token`, so an empty token is not signed in and
+        // sends nothing. A null-only check would send `bearer ` to Epic.
+        val token = accessToken
+        if (token.isNullOrEmpty()) return false
         val url = "$accountBaseUrl/account/api/oauth/verify"
         val headers = apiHeaders()
         headers["Authorization"] = "bearer $token"
@@ -178,6 +203,36 @@ class EpicGamesAuth(
         null -> null
         is String -> value
         else -> PyText.str(value)
+    }
+
+    /** Python's truthiness for one field of a JSON body. */
+    private fun pyTruthy(value: JsonElement?): Boolean = when {
+        value == null || value is JsonNull -> false
+        value.isJsonPrimitive -> {
+            val primitive = value.asJsonPrimitive
+            when {
+                primitive.isBoolean -> primitive.asBoolean
+                primitive.isNumber -> primitive.asString.toDoubleOrNull() != 0.0
+                else -> primitive.asString.isNotEmpty()
+            }
+        }
+        value.isJsonArray -> value.asJsonArray.size() > 0
+        value.isJsonObject -> value.asJsonObject.size() > 0
+        else -> false
+    }
+
+    /** Python's `f"{value}"` for one field of a JSON body: None, True, 500, or the text. */
+    private fun pyStr(value: JsonElement?): String = when {
+        value == null || value is JsonNull -> "None"
+        value.isJsonPrimitive -> {
+            val primitive = value.asJsonPrimitive
+            when {
+                primitive.isBoolean -> if (primitive.asBoolean) "True" else "False"
+                // asString keeps the number as it was written: 500 stays "500".
+                else -> primitive.asString
+            }
+        }
+        else -> value.toString()
     }
 
     private fun number(value: Any?): Long = when (value) {
