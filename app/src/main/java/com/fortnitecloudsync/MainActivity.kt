@@ -24,15 +24,18 @@ import com.fortnitecloudsync.data.LockerActions
 import com.fortnitecloudsync.data.PassesActions
 import com.fortnitecloudsync.data.ProgressActions
 import com.fortnitecloudsync.data.ShopActions
+import com.fortnitecloudsync.data.token.SignInProof
 import com.fortnitecloudsync.ui.LockerViewModel
 import com.fortnitecloudsync.ui.LoginScreen
 import com.fortnitecloudsync.ui.MainViewModel
 import com.fortnitecloudsync.ui.PassesViewModel
 import com.fortnitecloudsync.ui.ProgressViewModel
+import com.fortnitecloudsync.ui.SessionCheckScreen
 import com.fortnitecloudsync.ui.ShellActions
 import com.fortnitecloudsync.ui.ShellScreen
 import com.fortnitecloudsync.ui.ShopViewModel
 import com.fortnitecloudsync.ui.WebLoginScreen
+import com.fortnitecloudsync.ui.rememberSessionCheck
 import com.fortnitecloudsync.ui.theme.FortniteCloudTheme
 
 class MainActivity : ComponentActivity() {
@@ -65,6 +68,20 @@ class MainActivity : ComponentActivity() {
                     var showWebLogin by remember { mutableStateOf(false) }
                     var quickSwitchDone by remember { mutableStateOf(false) }
 
+                    // The saved sign-in is proved before any signed-in screen opens.
+                    // A saved token that Epic rejects is cleared, and the one
+                    // sentence that says what to do is kept for the sign-in screen.
+                    val check = rememberSessionCheck(state.isAuthenticated)
+                    var sessionSentence by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(check.proof) {
+                        val proof = check.proof
+                        if (proof == SignInProof.REJECTED || proof == SignInProof.UNREACHABLE) {
+                            sessionSentence = check.sentence
+                            viewModel.logout()
+                        }
+                        if (proof == SignInProof.WORKING) sessionSentence = null
+                    }
+
                     if (showWebLogin && !state.isAuthenticated) {
                         // The sign-in page stays on screen while the code is exchanged, so
                         // the progress and any failure are visible. It goes away by itself
@@ -79,12 +96,17 @@ class MainActivity : ComponentActivity() {
                     } else if (!state.isAuthenticated) {
                         LoginScreen(
                             onSignIn = {
-                                viewModel.appendLog("🌐 Opening in-app Epic sign-in…")
+                                viewModel.appendLog("Opening Epic's sign-in page inside the app.")
                                 showWebLogin = true
                             },
                             isLoading = state.isLoading,
-                            statusMessages = state.statusMessages
+                            statusMessages = state.statusMessages,
+                            signInError = state.signInError ?: sessionSentence
                         )
+                    } else if (!check.working) {
+                        // Nothing about the account or the party is shown behind a
+                        // token that Epic has not accepted.
+                        SessionCheckScreen(sentence = check.sentence)
                     } else {
                         // The home screen shortcut landed here.
                         LaunchedEffect(quickSwitch, state.isAuthenticated) {
