@@ -2,6 +2,8 @@ package com.fortnitecloudsync.data.token
 
 import com.fortnitecloud.epic.EPIC_CLIENT_ID
 import com.fortnitecloud.epic.EPIC_CLIENT_SECRET
+import com.fortnitecloud.epic.PYTHON_REQUESTS_USER_AGENT
+import com.fortnitecloud.epic.refreshTokenBody
 import com.fortnitecloudsync.data.EpicRequest
 import com.fortnitecloudsync.data.EpicTransport
 import com.fortnitecloudsync.data.HttpUrlConnectionTransport
@@ -9,7 +11,6 @@ import com.fortnitecloudsync.data.field
 import com.fortnitecloudsync.eosparties.EasToken
 import com.fortnitecloudsync.eosparties.EasTokenState
 import com.fortnitecloudsync.eosparties.EosPartyApi
-import com.fortnitecloudsync.eosparties.EpicUserAgent
 import com.fortnitecloudsync.eosparties.PartyException
 import com.fortnitecloudsync.eosparties.PartyTransport
 import com.fortnitecloudsync.eosparties.UrlConnectionTransport
@@ -92,7 +93,10 @@ class SessionKeeper(
      */
     fun epicToken(): String? {
         if (renewalFailed) return null
-        val saved = store.read() ?: return fail()
+        // A first launch has nothing saved. Python starts on "Ready. Please login with your
+        // Epic Games account." and never says a sign-in ended, so an empty store is silence:
+        // there is no session to end and nothing to renew.
+        val saved = store.read() ?: return null
         val nowMs = now()
 
         val current = saved.epicAccessToken
@@ -100,7 +104,8 @@ class SessionKeeper(
             return current
         }
 
-        val refresh = saved.epicRefreshToken?.takeIf { it.isNotBlank() } ?: return fail()
+        // No saved refresh token means the same thing: nothing to renew, and no sentence.
+        val refresh = saved.epicRefreshToken?.takeIf { it.isNotBlank() } ?: return null
         if (saved.epicRefreshExpiresAtMs in 1 until nowMs) return fail()
 
         val response = try {
@@ -190,18 +195,20 @@ class SessionKeeper(
     private fun refreshRequest(refreshToken: String): EpicRequest = EpicRequest(
         method = "POST",
         url = ACCOUNT_HOST + TOKEN_PATH,
+        // `requests` writes its own headers first and the call's headers after them, in this
+        // order, as the recorded Python token request shows. The refresh is the same endpoint
+        // and the same shape, so it keeps those lines and that order.
         headers = listOf(
+            "User-Agent" to PYTHON_REQUESTS_USER_AGENT,
+            "Accept-Encoding" to "gzip, deflate",
+            "Accept" to "*/*",
+            "Connection" to "keep-alive",
             "Authorization" to "basic " + Base64.getEncoder()
                 .encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8)),
-            "Content-Type" to "application/x-www-form-urlencoded",
-            "Accept" to "*/*",
-            "User-Agent" to EpicUserAgent.VALUE,
-            "Accept-Encoding" to "gzip, deflate",
-            "Connection" to "keep-alive"
+            "Content-Type" to "application/x-www-form-urlencoded"
         ),
-        body = "grant_type=refresh_token" +
-            "&refresh_token=" + encode(refreshToken) +
-            "&token_type=eg1"
+        // `urllib.parse.urlencode`, as the Python token request writes it: a space is `+`.
+        body = refreshTokenBody(refreshToken)
     )
 
     private fun fail(): String? {
@@ -216,9 +223,6 @@ class SessionKeeper(
     private fun numberField(body: String, name: String): Long? =
         Regex("\"" + Regex.escape(name) + "\"\\s*:\\s*([0-9]+)")
             .find(body)?.groupValues?.get(1)?.toLongOrNull()
-
-    private fun encode(value: String): String =
-        java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     companion object {
         const val ACCOUNT_HOST = "https://account-public-service-prod03.ol.epicgames.com"
