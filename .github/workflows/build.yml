@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "claude/**" ]
+    branches: [ "main", "claude/**", "feat/app-shell" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -32,6 +32,9 @@ jobs:
 
       - name: Create local.properties
         run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+
+      - name: Run unit tests
+        run: gradle test
 
       - name: Build APKs
         run: |

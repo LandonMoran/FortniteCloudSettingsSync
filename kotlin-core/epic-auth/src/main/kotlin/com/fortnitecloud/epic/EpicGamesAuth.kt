@@ -46,6 +46,13 @@ class EpicGamesAuth(
     var refreshToken: String? = null
         private set
 
+    // How long Epic said the two tokens last. The app saves the refresh token and
+    // its expiry, so it can renew without a browser the next time.
+    var accessExpiresInSeconds: Long = 0L
+        private set
+    var refreshExpiresInSeconds: Long = 0L
+        private set
+
     fun clearSession() {
         accessToken = null
         accountId = null
@@ -99,6 +106,8 @@ class EpicGamesAuth(
             accessToken = valueText(result["access_token"])
             accountId = valueText(result["account_id"])
             refreshToken = valueText(result["refresh_token"])
+            accessExpiresInSeconds = number(result["expires_in"])
+            refreshExpiresInSeconds = number(result["refresh_expires_in"])
             if (!accessToken.isNullOrEmpty() && !accountId.isNullOrEmpty()) {
                 return true to "Authentication successful! Account ID: $accountId"
             }
@@ -133,6 +142,8 @@ class EpicGamesAuth(
                 "access_token" to accessToken,
                 "account_id" to accountId,
                 "refresh_token" to refreshToken,
+                "expires_in" to accessExpiresInSeconds,
+                "refresh_expires_in" to refreshExpiresInSeconds,
             )
         )
     }
@@ -167,5 +178,11 @@ class EpicGamesAuth(
         null -> null
         is String -> value
         else -> PyText.str(value)
+    }
+
+    private fun number(value: Any?): Long = when (value) {
+        is Number -> value.toLong()
+        is String -> value.toLongOrNull() ?: 0L
+        else -> 0L
     }
 }

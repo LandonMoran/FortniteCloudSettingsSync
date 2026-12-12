@@ -45,8 +45,11 @@ internal object Describe {
             is List<*> -> "props{" + props.joinToString(" ") { prop(it as Prop) } + "}"
             else -> value(props)
         }
-        is Array -> (if (value.removed == null) "arr" else "set[" + value.removed.joinToString(",") { value(it) } + "]") +
-            "[" + value.items.joinToString(",") { value(it) } + "]"
+        is Array -> {
+            val removed = value.removed
+            (if (removed == null) "arr" else "set[" + removed.joinToString(",") { value(it) } + "]") +
+                "[" + value.items.joinToString(",") { value(it) } + "]"
+        }
         is MapValue -> "map[" + value.removed.joinToString(",") { value(it) } + "]{" +
             value.items.joinToString(";") { (key, entry) -> value(key) + "=>" + value(entry) } + "}"
         is FStr -> fstr(value)

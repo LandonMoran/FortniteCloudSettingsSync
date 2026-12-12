@@ -1,0 +1,157 @@
+package com.fortnitecloudsync.partysocial
+
+import com.fortnitecloudsync.eosparties.Json
+import java.time.Instant
+import java.util.Base64
+
+// Conversations, history and sending, ported from FA11y's EpicChat (epic_chat.py).
+//
+// Paths, all under the chat base:
+//   GET  /users/{me}/conversations
+//   GET  /users/{me}/conversations/dm/{friendId}
+//   GET  /conversations/{id}/messages?requestingAccountId={me}
+//   POST /conversations/{id}/messages?fromAccountId={me}
+//
+// A read answer is kept for five seconds, because the social screen asks for it
+// on every draw and the service counts requests. A 429 parks all reads until the
+// service's Retry-After has passed, and the last answer is served meanwhile.
+class EpicChat(
+    private val api: ChatApi,
+    private val keys: ChatKey,
+    private val selfAccountId: String,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val newMessageId: () -> String = {
+        java.util.UUID.randomUUID().toString().replace("-", "").uppercase()
+    }
+) {
+
+    private class Cached(val at: Long, val data: Map<String, Any?>)
+
+    private val cache = HashMap<String, Cached>()
+    private val directConversationIds = HashMap<String, String>()
+    private var retryAt = 0L
+
+    fun conversations(): List<Conversation> {
+        val data = read("/users/$selfAccountId/conversations")
+        return Json.listOrNull(data["conversations"]).orEmpty().mapNotNull { item ->
+            val record = Json.mapOrNull(item) ?: return@mapNotNull null
+            val id = Json.text(record["conversationId"]).orEmpty()
+            if (id.isEmpty()) return@mapNotNull null
+            Conversation(
+                id = id,
+                type = Json.text(record["type"]) ?: "dm",
+                members = Json.listOrNull(record["members"]).orEmpty().mapNotNull { Json.text(it) },
+                unread = (record["unreadCount"] as? Number)?.toInt() ?: 0,
+                reportable = record["isReportable"] as? Boolean ?: true
+            )
+        }
+    }
+
+    fun directConversationId(friendId: String): String {
+        directConversationIds[friendId]?.let { return it }
+        val data = read("/users/$selfAccountId/conversations/dm/$friendId")
+        val id = Json.text(data["conversationId"]).orEmpty()
+        if (id.isEmpty()) throw ChatException(null, "I could not open a conversation with them.")
+        directConversationIds[friendId] = id
+        return id
+    }
+
+    // Oldest first, as FA11y sorts them.
+    fun messages(conversationId: String, conversationType: String = "dm"): List<ChatMessage> {
+        val data = read("/conversations/$conversationId/messages?requestingAccountId=$selfAccountId")
+        return Json.listOrNull(data["page"]).orEmpty()
+            .mapNotNull { item -> Json.mapOrNull(item)?.let { ChatBody.parseMessage(it, conversationId, conversationType) } }
+            .sortedBy { it.sentAt ?: Instant.EPOCH }
+    }
+
+    // Sends a message. The body is signed with the app's own key, because the
+    // game checks the signature before it shows the message.
+    fun send(conversationId: String, recipients: List<String>, text: String, party: Boolean = false) {
+        val clean = text.trim()
+        if (clean.isEmpty()) throw ChatException(null, "The message is empty.")
+
+        val registered = keys.get()
+        val body = ChatBody.build(
+            senderId = selfAccountId,
+            conversationId = conversationId,
+            text = clean,
+            messageId = newMessageId(),
+            sentAtSeconds = now() / 1000
+        )
+        // The signature covers the base64 text as UTF-8 plus one NUL byte.
+        val signature = Ed25519.sign(registered.privateKey, body.toByteArray(Charsets.UTF_8) + byteArrayOf(0))
+        val metadata = linkedMapOf<String, Any?>(
+            "TmV" to "2",
+            "Pub" to registered.jwt,
+            "Sig" to Base64.getEncoder().encodeToString(signature),
+            "PlfNm" to "WIN",
+            "PlfId" to selfAccountId
+        )
+        if (party) metadata["NPM"] = "1"
+
+        val path = "/conversations/$conversationId/messages?fromAccountId=$selfAccountId"
+        var reportable = true
+        var response: com.fortnitecloudsync.eosparties.PartyResponse? = null
+        for (attempt in 0..1) {
+            val request = Json.write(
+                linkedMapOf<String, Any?>(
+                    "allowedRecipients" to recipients.filter { it != selfAccountId },
+                    "message" to linkedMapOf("body" to body),
+                    "isReportable" to reportable,
+                    "metadata" to metadata
+                )
+            )
+            response = api.call("POST", path, request)
+            if (response.isSuccess) return
+            // The flag has to match the conversation's. Try the other value once.
+            if (response.status == 409 && response.body.contains("is_reportable_mismatch")) {
+                reportable = !reportable
+                continue
+            }
+            break
+        }
+        throw ChatException(response?.status, "I could not send the message.")
+    }
+
+    fun sendDirect(friendId: String, text: String) {
+        send(directConversationId(friendId), listOf(friendId), text)
+    }
+
+    private fun read(path: String): Map<String, Any?> {
+        val cached = cache[path]
+        if (cached != null && (now() - cached.at < READ_CACHE_MILLIS || now() < retryAt)) return cached.data
+        if (now() < retryAt) throw ChatException(null, RATE_LIMITED)
+
+        val response = api.call("GET", path)
+        if (response.status == 429) {
+            retryAt = now() + maxOf(1, waitSeconds(response)) * 1000
+            cached?.let { return it.data }
+            throw ChatException(429, RATE_LIMITED)
+        }
+        if (!response.isSuccess) throw ChatException(response.status, "I could not load your messages.")
+
+        val data = try {
+            Json.mapOrNull(Json.parse(response.body)).orEmpty()
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        cache[path] = Cached(now(), data)
+        return data
+    }
+
+    // Retry-After, else the retryAfter field, else a minute.
+    private fun waitSeconds(response: com.fortnitecloudsync.eosparties.PartyResponse): Long {
+        response.header("Retry-After")?.toDoubleOrNull()?.let { return it.toLong() }
+        val field = try {
+            Json.mapOrNull(Json.parse(response.body))?.get("retryAfter")
+        } catch (e: Exception) {
+            null
+        }
+        return (field as? Number)?.toLong() ?: 60
+    }
+
+    companion object {
+        const val READ_CACHE_MILLIS = 5_000L
+        const val RATE_LIMITED = "Epic is limiting chat requests for a moment. Messages will be available shortly."
+    }
+}

@@ -1,5 +1,4 @@
 rootProject.name = "kotlin-core"
 
-include(":settings-core")
-include(":epic-auth")
-include(":cloudsync")
+include(":settings-core", ":epic-auth", ":cloudsync")
+include(":eosparties", ":partysocial", ":discovery")

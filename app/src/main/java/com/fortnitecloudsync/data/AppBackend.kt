@@ -19,7 +19,9 @@ data class AuthResult(
     val message: String,
     val accessToken: String?,
     val accountId: String?,
-    val refreshToken: String?
+    val refreshToken: String?,
+    val expiresInSeconds: Long = 0L,
+    val refreshExpiresInSeconds: Long = 0L
 )
 
 data class ListFilesResult(
@@ -67,6 +69,7 @@ object AppBackend {
             }
         }
         SettingsBridge.configure(folder)
+        Session.configure(context)
     }
 
     fun clearSession() {
@@ -85,7 +88,9 @@ object AppBackend {
             message = json.optString("message"),
             accessToken = json.optString("access_token").takeIf { it.isNotBlank() },
             accountId = json.optString("account_id").takeIf { it.isNotBlank() },
-            refreshToken = json.optString("refresh_token").takeIf { it.isNotBlank() }
+            refreshToken = json.optString("refresh_token").takeIf { it.isNotBlank() },
+            expiresInSeconds = json.optLong("expires_in", 0L),
+            refreshExpiresInSeconds = json.optLong("refresh_expires_in", 0L)
         )
     }
 

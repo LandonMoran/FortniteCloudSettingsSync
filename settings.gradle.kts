@@ -24,7 +24,17 @@ include(":app")
 
 // The Kotlin port of the game's settings reader, Epic sign-in and cloud storage. They are plain
 // JVM modules, built by the same Gradle run as the app.
-include(":settings-core", ":epic-auth", ":cloudsync")
+include(
+    ":settings-core",
+    ":epic-auth",
+    ":cloudsync",
+    ":eosparties",
+    ":partysocial",
+    ":discovery",
+)
 project(":settings-core").projectDir = file("kotlin-core/settings-core")
 project(":epic-auth").projectDir = file("kotlin-core/epic-auth")
 project(":cloudsync").projectDir = file("kotlin-core/cloudsync")
+project(":eosparties").projectDir = file("kotlin-core/eosparties")
+project(":partysocial").projectDir = file("kotlin-core/partysocial")
+project(":discovery").projectDir = file("kotlin-core/discovery")

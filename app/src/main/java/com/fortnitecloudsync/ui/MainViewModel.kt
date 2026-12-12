@@ -10,10 +10,35 @@ import com.fortnitecloudsync.data.AppBackend
 import com.fortnitecloudsync.data.AuthRepository
 import com.fortnitecloudsync.data.CloudStorageRepository
 import com.fortnitecloudsync.data.DownloadSaver
+import com.fortnitecloudsync.data.InvitePermission
+import com.fortnitecloudsync.data.Joinability
+import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.ModeSwitch
+import com.fortnitecloudsync.data.PartyPrivacy
+import com.fortnitecloudsync.data.PartyStatusLine
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.data.ShellState
+import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.StatusCache
+import com.fortnitecloudsync.data.TeamSize
+import com.fortnitecloudsync.data.UsualMode
 import com.fortnitecloudsync.data.model.CloudFile
 import com.fortnitecloudsync.data.model.FortniteSetting
 import com.fortnitecloudsync.data.model.SettingsGroup
 import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloud.discovery.ModeSearch
+import com.fortnitecloud.discovery.UrlConnectionTransport as DiscoveryTransport
+import com.fortnitecloudsync.eosparties.AcceptPartyInvite
+import com.fortnitecloudsync.eosparties.EosPartyApi
+import com.fortnitecloudsync.eosparties.FetchPartyState
+import com.fortnitecloudsync.eosparties.InvitePartyMember
+import com.fortnitecloudsync.eosparties.PartyException
+import com.fortnitecloudsync.eosparties.PartyInvite
+import com.fortnitecloudsync.eosparties.PartyJoinRequest
+import com.fortnitecloudsync.eosparties.PartyState
+import com.fortnitecloudsync.eosparties.RequestToJoinParty
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +61,9 @@ private const val EXCHANGE_LIMIT_MS = 30_000L
 /** How the token request ended: its result, and the steps it reported before it ended. */
 private data class ExchangeAnswer(val result: Result<String>?, val steps: List<String>)
 
+/** One member, as the Party tab speaks them. */
+data class PartyMemberLine(val name: String, val role: String, val platform: String)
+
 data class AppState(
     val isAuthenticated: Boolean = false,
     val isLoading: Boolean = false,
@@ -49,7 +77,32 @@ data class AppState(
     val settingsTabs: List<SettingsTab> = emptyList(),
     val settingsChanges: List<String> = emptyList(),
     val settingsStatus: String = "",
-    val settingsFileName: String = ""
+    val settingsFileName: String = "",
+
+    // The shell: four tabs, and the spoken line each one starts with.
+    val shell: ShellState = ShellState(),
+    val statusLine: String = "",
+    val appVersion: String = "",
+    val accountLabel: String = "",
+    val cloudStatus: String = "Cloud sync: not checked yet",
+
+    // The Party tab.
+    val partyMembers: List<PartyMemberLine> = emptyList(),
+    val invites: List<PartyInvite> = emptyList(),
+    val joinRequests: List<PartyJoinRequest> = emptyList(),
+    val joinability: Joinability? = null,
+    val partyLoaded: Boolean = false,
+    val partyBusy: Boolean = false,
+
+    // The Mode tab.
+    val usualMode: UsualMode = UsualMode(),
+    val searchQuery: String = "",
+    val searchResults: List<ModeResult> = emptyList(),
+    val searchBusy: Boolean = false,
+
+    // The last sentence to speak, and a number so the screen says each one once.
+    val notice: String = "",
+    val noticeId: Long = 0L
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -69,10 +122,325 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // The token request writes its steps here, in the app's cache folder.
     private val traceFile: File by lazy { File(getApplication<Application>().cacheDir, "epic-token-trace.log") }
 
+    // The last party read, kept so the status line can be rebuilt after a change.
+    private var partyState: PartyState = PartyState.NONE
+    private var invitePermission: InvitePermission? = null
+    private var usual = UsualMode()
+    private var noticeSeq = 0L
+
     init {
+        val app = getApplication<Application>()
+        usual = StatusCache.usualMode(app)
+        _state.value = _state.value.copy(
+            usualMode = usual,
+            statusLine = PartyStatusLine.noParty(usual),
+            appVersion = appVersion(app)
+        )
         log("Ready. Please login with your Epic Games account.")
         log("Note: Uploading files will automatically replace any existing files with the same name.")
         log("Note: UUID-named files and some platform files (e.g. Switch) are restricted and filtered out by default.")
+
+        // No browser, no code: if a refresh token is saved, renew silently. The
+        // renewal is a network call, so it runs off the main thread.
+        _state.value = _state.value.copy(isLoading = true)
+        viewModelScope.launch {
+            val restored = withContext(Dispatchers.IO) { authRepository.restoreSession() }
+            if (restored) {
+                _state.value = _state.value.copy(
+                    isAuthenticated = true,
+                    accountLabel = accountLabel(),
+                    isLoading = false
+                )
+                log("Signed in again without a browser.")
+                refreshFilesInternal()
+                refreshPartyInternal()
+            } else {
+                _state.value = _state.value.copy(isLoading = false)
+                Session.lastFailureSentence()?.let { sentence ->
+                    log(sentence)
+                    speak(sentence)
+                    // The sign-in screen shows this, so the sentence is not lost there.
+                    _state.value = _state.value.copy(signInError = sentence)
+                }
+            }
+        }
+    }
+
+    private fun appVersion(app: Application): String = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName
+    }.getOrNull().orEmpty().ifBlank { "unknown" }
+
+    private fun accountLabel(): String {
+        val account = Session.accountId().orEmpty()
+        val name = partyState.party?.members
+            ?.firstOrNull { it.accountId == account }
+            ?.displayName
+            .orEmpty()
+        return if (name.isNotBlank()) name else "account ending ${account.takeLast(6)}"
+    }
+
+    /** Say one sentence once. The screen watches [AppState.noticeId]. */
+    private fun speak(sentence: String) {
+        noticeSeq += 1
+        _state.value = _state.value.copy(notice = sentence, noticeId = noticeSeq)
+        log(sentence)
+    }
+
+    // The shell ------------------------------------------------------------------
+
+    fun selectTab(tab: ShellTab) {
+        _state.value = _state.value.copy(shell = _state.value.shell.open(tab))
+        if (tab == ShellTab.PARTY) refreshParty()
+    }
+
+    fun chooseMode(modeKey: String) {
+        if (ModeCatalog.byKey(modeKey) == null) return
+        _state.value = _state.value.copy(shell = _state.value.shell.choose(modeKey))
+    }
+
+    fun cancelModeChoice() {
+        _state.value = _state.value.copy(shell = _state.value.shell.stopChoosing())
+    }
+
+    /** A team size was said: pick it and switch with one call. */
+    fun chooseTeam(teamKey: String) {
+        val mode = _state.value.shell.choosingMode ?: return
+        _state.value = _state.value.copy(shell = _state.value.shell.stopChoosing())
+        switchMode(mode.key, teamKey)
+    }
+
+    fun switchMode(modeKey: String, teamKey: String?) {
+        launchWithLoading {
+            val mode = ModeCatalog.byKey(modeKey)
+            if (mode == null) {
+                speak("Unknown mode. Nothing was sent.")
+                return@launchWithLoading
+            }
+            val report = withContext(Dispatchers.IO) {
+                ModeSwitch({ Session.epicToken() }).launch(modeKey, teamKey)
+            }
+            speak(report.spoken)
+            if (!report.ok) return@launchWithLoading
+            val team = TeamSize.byKey(teamKey ?: usual.teamKey) ?: TeamSize.SOLO
+            usual = UsualMode(modeKey = mode.key, teamKey = team.key, fill = usual.fill)
+            afterModeSwitch()
+        }
+    }
+
+    /** One tap on a search result: switch by its link code. */
+    fun switchToResult(result: ModeResult) {
+        val team = when (result.teamSize) {
+            1 -> "solo"
+            2 -> "duo"
+            3, 4 -> "squad"
+            else -> null
+        }
+        switchIsland(result.code, team)
+    }
+
+    private fun switchIsland(code: String, teamKey: String?) {
+        launchWithLoading {
+            val report = withContext(Dispatchers.IO) {
+                ModeSwitch({ Session.epicToken() }).launchIsland(code, teamKey)
+            }
+            speak(report.spoken)
+            if (!report.ok) return@launchWithLoading
+            val named = PartyStatusLine.describe(code)
+            val key = named?.first?.let { name ->
+                ModeCatalog.modes.firstOrNull { it.name == name }?.key
+            }
+            if (key != null) {
+                val team = named?.second ?: teamKey ?: usual.teamKey
+                usual = UsualMode(modeKey = key, teamKey = team, fill = usual.fill)
+            }
+            afterModeSwitch()
+        }
+    }
+
+    private suspend fun afterModeSwitch() {
+        StatusCache.save(getApplication(), PartyStatusLine.text(partyState, Session.accountId().orEmpty(), usual), usual)
+        _state.value = _state.value.copy(
+            usualMode = usual,
+            statusLine = PartyStatusLine.text(partyState, Session.accountId().orEmpty(), usual)
+        )
+        refreshPartyInternal()
+    }
+
+    /** The widget button and the home screen shortcut land here. */
+    fun switchUsualMode() {
+        switchMode(usual.modeKey, usual.teamKey)
+    }
+
+    fun searchModes(query: String) {
+        _state.value = _state.value.copy(searchQuery = query)
+        if (query.isBlank()) {
+            _state.value = _state.value.copy(searchResults = emptyList(), searchBusy = false)
+            return
+        }
+        val account = Session.accountId() ?: return
+        val token = Session.epicToken().orEmpty()
+        val local = ModeSearch(DiscoveryTransport(), token, "", account).searchLocal(query)
+        _state.value = _state.value.copy(searchResults = local, searchBusy = false)
+    }
+
+    /** Ask Epic for live matches, with their player counts. Typing stays offline. */
+    fun searchLive() {
+        val query = _state.value.searchQuery.trim()
+        if (query.isBlank()) return
+        val account = Session.accountId() ?: return
+        val token = Session.epicToken().orEmpty()
+        _state.value = _state.value.copy(searchBusy = true)
+        viewModelScope.launch {
+            val live = withContext(Dispatchers.IO) {
+                runCatching {
+                    ModeSearch(DiscoveryTransport(), token, "", account).search(query)
+                }.getOrNull()
+            }
+            if (_state.value.searchQuery.trim() != query) return@launch
+            if (live == null) {
+                _state.value = _state.value.copy(searchBusy = false)
+                speak("Live search is not available. Showing your modes.")
+            } else {
+                _state.value = _state.value.copy(searchResults = live, searchBusy = false)
+            }
+        }
+    }
+
+    // The Party tab ---------------------------------------------------------------
+
+    fun refreshParty() {
+        launchWithLoading { refreshPartyInternal() }
+    }
+
+    private fun partyApi(): EosPartyApi? {
+        val account = Session.accountId() ?: return null
+        val token = Session.partyToken()
+        if (token == null) {
+            speak(Session.lastFailureSentence() ?: "Please sign in again.")
+            return null
+        }
+        return EosPartyApi(UrlConnectionTransport(), { token }, account)
+    }
+
+    private suspend fun refreshPartyInternal() {
+        val account = Session.accountId() ?: return
+        _state.value = _state.value.copy(partyBusy = true)
+        try {
+            val api = partyApi()
+            if (api == null) {
+                _state.value = _state.value.copy(partyBusy = false)
+                return
+            }
+            val state = withContext(Dispatchers.IO) { FetchPartyState(api).state() }
+            partyState = state
+            val privacy = withContext(Dispatchers.IO) {
+                runCatching {
+                    PartyPrivacy({ Session.epicToken() }, { account }).read().getOrNull()
+                }.getOrNull()
+            }
+            invitePermission = privacy?.invitePermission
+            val line = PartyStatusLine.text(state, account, usual)
+            StatusCache.save(getApplication(), line, usual)
+            val leader = state.party?.leaderId.orEmpty()
+            val members = state.party?.members.orEmpty().map { member ->
+                PartyMemberLine(
+                    name = member.displayName.ifBlank { "Player " + member.accountId.takeLast(4) },
+                    role = if (member.accountId == leader) "leader" else "member",
+                    platform = PartyStatusLine.platform(member)
+                )
+            }
+            _state.value = _state.value.copy(
+                partyBusy = false,
+                partyLoaded = true,
+                statusLine = line,
+                partyMembers = members,
+                invites = state.invites,
+                joinRequests = state.joinRequests,
+                joinability = privacy?.joinability,
+                accountLabel = accountLabel()
+            )
+        } catch (e: PartyException) {
+            _state.value = _state.value.copy(partyBusy = false)
+            speak(e.speakable)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(partyBusy = false)
+            speak("I could not read your party. Check your connection.")
+        }
+    }
+
+    fun acceptInvite(invite: PartyInvite) {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            try {
+                withContext(Dispatchers.IO) { AcceptPartyInvite(api).accept(invite) }
+                speak("You joined the party.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("I could not join the party. Check your connection.")
+            }
+        }
+    }
+
+    fun declineInvite(invite: PartyInvite) {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            try {
+                withContext(Dispatchers.IO) { InvitePartyMember(api).decline(invite.inviterId) }
+                speak("Invite declined.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("I could not decline the invite. Check your connection.")
+            }
+        }
+    }
+
+    fun acceptJoinRequest(request: PartyJoinRequest) {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            try {
+                withContext(Dispatchers.IO) { InvitePartyMember(api).acceptJoinRequest(request.requesterId) }
+                val name = request.requesterName.ifBlank { "The player" }
+                speak("$name can now join the party.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("I could not accept the request. Check your connection.")
+            }
+        }
+    }
+
+    fun declineJoinRequest(request: PartyJoinRequest) {
+        launchWithLoading {
+            val api = partyApi() ?: return@launchWithLoading
+            try {
+                withContext(Dispatchers.IO) { RequestToJoinParty(api).decline(request.requesterId) }
+                speak("Request declined.")
+                refreshPartyInternal()
+            } catch (e: PartyException) {
+                speak(e.speakable)
+            } catch (e: Exception) {
+                speak("I could not decline the request. Check your connection.")
+            }
+        }
+    }
+
+    /** Open or invite only. The write is read back before the app says it worked. */
+    fun setJoinability(open: Boolean) {
+        launchWithLoading {
+            val account = Session.accountId() ?: return@launchWithLoading
+            val target = if (open) Joinability.OPEN else Joinability.INVITE_ONLY
+            val invite = invitePermission ?: InvitePermission.ANY_MEMBER
+            val report = withContext(Dispatchers.IO) {
+                PartyPrivacy({ Session.epicToken() }, { account }).set(target, invite)
+            }
+            speak(report.spoken)
+            refreshPartyInternal()
+        }
     }
 
     fun getAuthorizationUrl(): String = authRepository.getAuthorizationUrl()
@@ -128,8 +496,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result
                 .onSuccess { message ->
                     log(message)
-                    _state.value = _state.value.copy(isAuthenticated = true)
+                    _state.value = _state.value.copy(
+                        isAuthenticated = true,
+                        accountLabel = accountLabel()
+                    )
                     refreshFilesInternal()
+                    refreshPartyInternal()
                 }
                 .onFailure { e ->
                     log("❌ Authentication failed: ${e.message}")
@@ -189,7 +561,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Reset the UI first so the user always lands back on the login screen —
         // the transition must never depend on the backend call below.
         closeSettingsEditor()
-        _state.value = AppState()
+        val version = _state.value.appVersion
+        _state.value = AppState(
+            appVersion = version,
+            usualMode = usual,
+            statusLine = PartyStatusLine.noParty(usual)
+        )
         // Guard the backend session-clear. Every other call into the backend is wrapped
         // in error handling; logout was the lone exception, so any throwable from
         // clearSession() propagated uncaught on the main thread and crashed the entire
@@ -229,7 +606,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "Found ${files.size} files in cloud storage"
                 }
                 log(msg)
-                _state.value = _state.value.copy(cloudFiles = files)
+                _state.value = _state.value.copy(
+                    cloudFiles = files,
+                    cloudStatus = "Cloud sync: ${files.size} files, checked at " +
+                        timestampFormat.format(Date())
+                )
             }
             .onFailure { e ->
                 log("Failed to list files: ${e.message}")

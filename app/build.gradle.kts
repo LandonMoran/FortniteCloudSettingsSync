@@ -121,6 +121,9 @@ dependencies {
     implementation(project(":settings-core"))
     implementation(project(":epic-auth"))
     implementation(project(":cloudsync"))
+    implementation(project(":eosparties"))
+    implementation(project(":partysocial"))
+    implementation(project(":discovery"))
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

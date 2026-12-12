@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Fortnite Cloud Sync</string>
+    <string name="widget_name">Fortnite party status</string>
+    <string name="widget_description">Speaks your party and switches your usual mode.</string>
+    <string name="widget_switch">Switch to my usual mode</string>
+    <string name="shortcut_usual_mode_short">Usual mode</string>
+    <string name="shortcut_usual_mode_long">Switch to my usual mode</string>
 </resources>
