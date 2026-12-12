@@ -60,7 +60,11 @@ fun QuestsTab(state: ProgressUiState, actions: ProgressActions) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Quests",
+                    if (state.busy) {
+                        "Your quests. Reading."
+                    } else {
+                        "Your quests. Epic sends them from your account."
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -76,7 +80,7 @@ fun QuestsTab(state: ProgressUiState, actions: ProgressActions) {
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Refresh")
+                    Text("Refresh quests")
                 }
             }
         }
@@ -125,20 +129,21 @@ private fun questCountLine(state: ProgressUiState): String {
 private fun QuestRow(quest: QuestLine, actions: ProgressActions) {
     // The words are read the first time this row is shown.
     LaunchedEffect(quest.templateId) { actions.questText(quest.templateId) }
-    val spoken = quest.label + ", " + quest.progressText + if (quest.claimed) ", claimed" else ""
+    val spoken = "Quest. " + quest.label + ". " + quest.progressText + " done. " +
+        if (quest.claimed) "Claimed." else "Not claimed."
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clickable { actions.openQuest(quest.templateId) }
-            .semantics { contentDescription = "$spoken. Read this quest." },
+            .semantics { contentDescription = "$spoken Open this quest for its description." },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(quest.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Text(
-                quest.progressText + if (quest.claimed) ", claimed" else "",
+                quest.progressText + " done, " + if (quest.claimed) "claimed" else "not claimed",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
