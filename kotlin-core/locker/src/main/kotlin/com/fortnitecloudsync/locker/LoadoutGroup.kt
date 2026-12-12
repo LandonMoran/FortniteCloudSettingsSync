@@ -91,22 +91,37 @@ class LockerGroup(val schemas: Map<String, List<LockerSlot>>) {
             linkedMapOf<String, Any?>(
                 "loadouts" to linkedMapOf<String, Any?>(
                     schema to linkedMapOf<String, Any?>(
-                        "loadoutSlots" to slots.map { slot ->
-                            linkedMapOf<String, Any?>(
-                                "slotTemplate" to slot.slotTemplate,
-                                "equippedItemId" to slot.equippedItemId,
-                                "itemCustomizations" to slot.customizations.map { variant ->
-                                    linkedMapOf<String, Any?>(
-                                        "channelTag" to variant.channelTag,
-                                        "variantTag" to variant.variantTag
-                                    )
-                                }
-                            )
-                        },
+                        "loadoutSlots" to slotMaps(slots),
                         "shuffleType" to "DISABLED"
                     )
                 )
             )
         )
+
+        private fun slotMaps(slots: List<LockerSlot>): List<Map<String, Any?>> = slots.map { slot ->
+            linkedMapOf<String, Any?>(
+                "slotTemplate" to slot.slotTemplate,
+                "equippedItemId" to slot.equippedItemId,
+                "itemCustomizations" to slot.customizations.map { variant ->
+                    linkedMapOf<String, Any?>(
+                        "channelTag" to variant.channelTag,
+                        "variantTag" to variant.variantTag
+                    )
+                }
+            )
+        }
     }
+
+    /**
+     * The whole group as JSON, for the backup this app keeps before it writes. A
+     * backup is not a request body: it has no `shuffleType`, and the service never
+     * sees it.
+     */
+    fun snapshot(): String = Json.write(
+        linkedMapOf<String, Any?>(
+            "loadouts" to schemas.mapValues { (_, slots) ->
+                linkedMapOf<String, Any?>("loadoutSlots" to slotMaps(slots))
+            }
+        )
+    )
 }

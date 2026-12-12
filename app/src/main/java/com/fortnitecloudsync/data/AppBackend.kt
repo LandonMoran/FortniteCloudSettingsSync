@@ -10,6 +10,7 @@ import com.fortnitecloudsync.data.model.FortniteSettingsState
 import com.fortnitecloudsync.data.model.SettingChoice
 import com.fortnitecloudsync.data.model.SettingsGroup
 import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloudsync.locker.LockerBackup
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -69,6 +70,11 @@ object AppBackend {
             }
         }
         SettingsBridge.configure(folder)
+        // The locker keeps a copy of the group before each write, so a failed
+        // write never loses the slots he did not touch.
+        LockerBackup.writer = { json ->
+            runCatching { File(context.filesDir, "locker-backup.json").writeText(json) }
+        }
         Session.configure(context)
     }
 

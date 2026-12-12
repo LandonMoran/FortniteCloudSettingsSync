@@ -172,6 +172,10 @@ fun ShellScreen(
         ) {
             StatusLine(state.statusLine)
 
+            // The two party calls that have their own small screen: ask to join,
+            // and the friend requests. Both open a dialog and never cover the tab.
+            if (state.shell.tab == ShellTab.PARTY) PartyExtrasBar()
+
             Box(modifier = Modifier.weight(1f)) {
                 when (state.shell.tab) {
                     ShellTab.MODE -> ModeTab(state, actions)

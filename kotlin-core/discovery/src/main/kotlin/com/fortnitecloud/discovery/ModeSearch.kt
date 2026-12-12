@@ -81,6 +81,9 @@ class ModeSearch(
      * search results. [limit] caps the network results, because each one needs a link lookup.
      */
     fun search(query: String, page: Int = 0, limit: Int = 20): List<ModeResult> {
+        // A link code is not words to search for: it goes straight to the links
+        // call, which answers with its title, team size and link type.
+        if (looksLikeCode(query)) return listOfNotNull(lookup(query))
         val request = DiscoveryRequest(
             method = "POST",
             url = "$SEARCH_HOST/api/island-search/v1/search?accountId=${encode(accountId)}",
@@ -159,6 +162,7 @@ class ModeSearch(
                 ?: 0,
             playersNow = playersNow,
             creator = root.string("creatorName") ?: root.string("accountId").orEmpty(),
+            linkType = root.string("linkType") ?: "",
         )
     }
 
@@ -237,6 +241,18 @@ class ModeSearch(
 
         /** A branch seen in a public client dump. The app must pass the branch it runs on. */
         const val EXAMPLE_BRANCH = "++Fortnite+Release-37.00"
+
+        /**
+         * True for text that is a link code, not words: no spaces, and either a
+         * `playlist_`/`experience_` name or the four-four-four shape of a Creative code.
+         * A code goes straight to the links call instead of the search call.
+         */
+        fun looksLikeCode(query: String): Boolean {
+            val text = query.trim()
+            if (text.isEmpty() || text.any { it.isWhitespace() }) return false
+            if (text.startsWith("playlist_") || text.startsWith("experience_")) return true
+            return Regex("^[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}$").matches(text)
+        }
     }
 }
 

@@ -55,6 +55,32 @@ class FriendsTest {
     }
 
     @Test
+    fun theFriendRequestsComeFromTheSameSummaryAnswer() {
+        val transport = RecordingTransport(
+            PartyResponse(
+                200,
+                """{"friends":[],"incomingRequests":[
+                  {"accountId":"$FRIEND","displayName":"Sam","sent_at":"2026-12-12T00:00:00Z"},
+                  {"accountId":"$OTHER","alias":"Alexa"}]}"""
+            )
+        )
+
+        val requests = friends(transport).requests()
+
+        assertEquals(2, requests.size)
+        assertEquals(FRIEND, requests[0].accountId)
+        assertEquals("Sam", requests[0].displayName)
+        assertEquals("Alexa", requests[1].displayName)
+        assertEquals("one read answers both lists", 1, transport.requests.size)
+    }
+
+    @Test
+    fun anAnswerWithNoRequestsHasNone() {
+        val transport = RecordingTransport(PartyResponse(200, TWO_FRIENDS))
+        assertTrue(friends(transport).requests().isEmpty())
+    }
+
+    @Test
     fun everyReadCarriesOneBearerTokenAndTheOneUserAgent() {
         val transport = RecordingTransport(PartyResponse(200, TWO_FRIENDS))
         friends(transport).all()

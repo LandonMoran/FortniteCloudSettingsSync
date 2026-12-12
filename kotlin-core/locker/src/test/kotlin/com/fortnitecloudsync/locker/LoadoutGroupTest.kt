@@ -57,6 +57,35 @@ class LoadoutGroupTest {
     }
 
     @Test
+    fun every_slot_write_saves_the_group_first() {
+        val transport = GroupScripted(PartyResponse(200, GROUP), PartyResponse(200, "{}"))
+        var saved = ""
+        LockerBackup.writer = { saved = it }
+        try {
+            LockerService(groupApi(transport))
+                .equip(LockerSlots.byKey("skin")!!, 0, "AthenaCharacter:character_new")
+        } finally {
+            LockerBackup.writer = {}
+        }
+
+        assertTrue("the old item is in the backup", saved.contains("AthenaCharacter:character_lethalpoison"))
+        assertEquals("the write still goes out", 2, transport.requests.size)
+    }
+
+    @Test
+    fun a_snapshot_keeps_every_schema_and_slot_for_the_backup() {
+        val group = LockerGroup.parse(GROUP)
+
+        val snapshot = group.snapshot()
+
+        assertTrue(snapshot.startsWith("{\"loadouts\":{"))
+        assertTrue(snapshot.contains("\"slotTemplate\":\"LoadoutSlot_Character\""))
+        assertTrue(snapshot.contains("\"equippedItemId\":\"AthenaCharacter:character_lethalpoison\""))
+        val kind = LockerSlots.byKey("skin")!!
+        assertEquals(group.slotsFor(kind), LockerGroup.parse(snapshot).slotsFor(kind))
+    }
+
+    @Test
     fun a_schema_that_is_absent_is_six_empty_emotes() {
         val group = LockerGroup.parse(GROUP)
         val emotes = LockerSlots.byKey("emotes")!!

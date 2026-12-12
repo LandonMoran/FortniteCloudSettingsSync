@@ -13,6 +13,8 @@ data class ModeResult(
     val maxPlayers: Int = 0,
     val playersNow: Int? = null,
     val creator: String = "",
+    /** The links service `linkType`, for example `BR:Playlist`, when the record names it. */
+    val linkType: String = "",
 ) {
     /** One line for TalkBack, for example "Blitz Royale, solo, 32 players, 4 thousand playing now". */
     val speakable: String

@@ -1,6 +1,7 @@
 package com.fortnitecloud.discovery
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -74,6 +75,32 @@ class ModeSearchTest {
 
         assertEquals("Zero Build Duo, duo, 40 players, 8.7 thousand playing now", result?.speakable)
         assertEquals(8720, result?.playersNow)
+        assertEquals("BR:Playlist", result?.linkType)
+    }
+
+    @Test
+    fun `a typed link code goes to the links call, not the search call`() {
+        val transport = routed()
+
+        val results = search(transport).search(EpicModes.ZERO_BUILD_DUO)
+
+        assertEquals(1, results.size)
+        assertEquals("BR:Playlist", results[0].linkType)
+        assertTrue(transport.requests.any { it.url.contains("/links/api/fn/mnemonic/") })
+        assertTrue(
+            transport.requests.none { it.url.contains("/api/island-search/v1/search") },
+            "no text search for a code"
+        )
+    }
+
+    @Test
+    fun `a link code is not words to search for`() {
+        assertTrue(ModeSearch.looksLikeCode("playlist_nobuildbr_duo"))
+        assertTrue(ModeSearch.looksLikeCode("experience_br"))
+        assertTrue(ModeSearch.looksLikeCode("1234-5678-9012"))
+        assertFalse(ModeSearch.looksLikeCode("blitz royale"))
+        assertFalse(ModeSearch.looksLikeCode("zero-build"))
+        assertFalse(ModeSearch.looksLikeCode("  "))
     }
 
     @Test

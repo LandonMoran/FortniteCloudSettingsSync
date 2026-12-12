@@ -75,6 +75,7 @@ class LockerService(private val api: LockerApi) {
         variants: List<LockerVariant>
     ): LockerGroup {
         val current = group()
+        LockerBackup.save(current)
         val slots = current.changing(kind, row, templateId, variants)
         writeSchema(kind.schema, slots)
         return current.withSchema(kind, slots)
@@ -82,6 +83,7 @@ class LockerService(private val api: LockerApi) {
 
     /** Put one preset's slot list into its schema, whole. */
     fun applyPreset(preset: LockerPreset): LockerGroup {
+        LockerBackup.save(group())
         writeSchema(preset.loadoutType, preset.slots)
         return group()
     }

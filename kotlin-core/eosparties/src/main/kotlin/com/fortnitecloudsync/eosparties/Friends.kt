@@ -6,6 +6,11 @@ import java.util.UUID
 // needs, and the name to say.
 data class Friend(val accountId: String, val displayName: String)
 
+// One person who asked to be a friend. The friends summary carries these under
+// "incomingRequests"; the app only reads them, because accepting one is a write
+// that no proven call in this repository covers.
+data class FriendRequest(val accountId: String, val displayName: String = "")
+
 // The friend list, from Epic's friends service.
 //
 // FA11y reads the same record before it invites anyone:
@@ -31,6 +36,40 @@ class Friends(
 
     /** Every friend of this account. */
     fun all(): List<Friend> {
+        val root = readSummary() ?: return emptyList()
+
+        return Json.listOrNull(root["friends"]).orEmpty().mapNotNull { item ->
+            val record = Json.mapOrNull(item) ?: return@mapNotNull null
+            val id = Json.text(record["accountId"]).orEmpty()
+            if (id.isBlank()) return@mapNotNull null
+            if (blocked(record)) return@mapNotNull null
+            val name = Json.text(record["displayName"])
+                ?: Json.text(record["alias"])
+                ?: ""
+            Friend(id, name)
+        }
+    }
+
+    /**
+     * The people who asked to be this account's friend, from the same summary read.
+     * One call answers both lists, so [requests] sends the same request as [all].
+     */
+    fun requests(): List<FriendRequest> {
+        val root = readSummary() ?: return emptyList()
+
+        return Json.listOrNull(root["incomingRequests"]).orEmpty().mapNotNull { item ->
+            val record = Json.mapOrNull(item) ?: return@mapNotNull null
+            val id = Json.text(record["accountId"]).orEmpty()
+            if (id.isBlank()) return@mapNotNull null
+            val name = Json.text(record["displayName"])
+                ?: Json.text(record["alias"])
+                ?: ""
+            FriendRequest(id, name)
+        }
+    }
+
+    /** One read of the friends summary, or null when the body is not an object. */
+    private fun readSummary(): Map<String, Any?>? {
         val token = accessToken()
         if (token.isNullOrBlank()) {
             throw PartyException.fromMessage(
@@ -65,21 +104,10 @@ class Friends(
 
         if (!response.isSuccess) throw PartyException.fromResponse("reading your friends", response)
 
-        val root = try {
+        return try {
             Json.mapOrNull(Json.parse(response.body))
         } catch (e: Exception) {
             null
-        } ?: return emptyList()
-
-        return Json.listOrNull(root["friends"]).orEmpty().mapNotNull { item ->
-            val record = Json.mapOrNull(item) ?: return@mapNotNull null
-            val id = Json.text(record["accountId"]).orEmpty()
-            if (id.isBlank()) return@mapNotNull null
-            if (blocked(record)) return@mapNotNull null
-            val name = Json.text(record["displayName"])
-                ?: Json.text(record["alias"])
-                ?: ""
-            Friend(id, name)
         }
     }
 
