@@ -1,0 +1,169 @@
+package com.fortnitecloudsync.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fortnitecloudsync.data.AppBackend
+import com.fortnitecloudsync.data.AppSettings
+import com.fortnitecloudsync.data.AppSettingsStore
+import com.fortnitecloudsync.data.AuthRepository
+import com.fortnitecloudsync.data.CloudStorageRepository
+import com.fortnitecloudsync.data.DownloadSaver
+import com.fortnitecloudsync.data.InvitePermission
+import com.fortnitecloudsync.data.Joinability
+import com.fortnitecloudsync.data.ModeCatalog
+import com.fortnitecloudsync.data.GameMode
+import com.fortnitecloudsync.data.ModeSwitch
+import com.fortnitecloudsync.data.PartyChanges
+import com.fortnitecloudsync.data.PartyPrivacy
+import com.fortnitecloudsync.data.PartyStatusLine
+import com.fortnitecloudsync.data.ResultDetail
+import com.fortnitecloudsync.data.SharedPreferencesAppSettingsStore
+import com.fortnitecloudsync.data.Session
+import com.fortnitecloudsync.data.ShellState
+import com.fortnitecloudsync.data.ShellTab
+import com.fortnitecloudsync.data.StatusCache
+import com.fortnitecloudsync.data.TeamSize
+import com.fortnitecloudsync.data.UsualMode
+import com.fortnitecloudsync.data.Wording
+import com.fortnitecloudsync.data.model.CloudFile
+import com.fortnitecloudsync.data.token.SessionKeeper
+import com.fortnitecloudsync.data.token.SignInProof
+import com.fortnitecloudsync.data.model.FortniteSetting
+import com.fortnitecloudsync.data.model.SettingsGroup
+import com.fortnitecloudsync.data.model.SettingsTab
+import com.fortnitecloud.discovery.ModeResult
+import com.fortnitecloud.discovery.ModeSearch
+import com.fortnitecloud.discovery.UrlConnectionTransport as DiscoveryTransport
+import com.fortnitecloudsync.eosparties.AcceptPartyInvite
+import com.fortnitecloudsync.eosparties.EosPartyApi
+import com.fortnitecloudsync.eosparties.FetchPartyState
+import com.fortnitecloudsync.eosparties.Friend
+import com.fortnitecloudsync.eosparties.Friends
+import com.fortnitecloudsync.eosparties.InvitePartyMember
+import com.fortnitecloudsync.eosparties.KickPartyMember
+import com.fortnitecloudsync.eosparties.PartyException
+import com.fortnitecloudsync.eosparties.PartyInvite
+import com.fortnitecloudsync.eosparties.PartyJoinRequest
+import com.fortnitecloudsync.eosparties.PartyState
+import com.fortnitecloudsync.eosparties.PromotePartyMember
+import com.fortnitecloudsync.eosparties.RequestToJoinParty
+import com.fortnitecloudsync.eosparties.UrlConnectionTransport
+import com.fortnitecloudsync.partysocial.ChatApi
+import com.fortnitecloudsync.partysocial.ChatException
+import com.fortnitecloudsync.partysocial.ChatKey
+import com.fortnitecloudsync.partysocial.ChatKeyStore
+import com.fortnitecloudsync.partysocial.ChatMessage
+import com.fortnitecloudsync.partysocial.EpicChat
+import com.fortnitecloudsync.partysocial.Whisper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/** The whole screen state, and the small types it holds. */
+
+/** One member, as the Party tab speaks them. */
+data class PartyMemberLine(
+    val accountId: String,
+    val name: String,
+    val role: String,
+    val platform: String
+)
+
+/** The two groups at the top of the Settings tab. */
+enum class SettingsPane { CHOICE, FORTNITE, APP }
+
+/** A switch he asked for, held until he confirms it. */
+data class PendingSwitch(val modeKey: String, val teamKey: String, val spoken: String)
+
+/** Where a chat goes: the party, or one friend. */
+data class ChatTarget(val title: String, val conversationId: String?, val friendId: String?)
+
+/** One line of a chat, with the name TalkBack says. */
+data class ChatLine(val id: String, val sender: String, val text: String, val mine: Boolean)
+
+/** The chat key, kept in the app's own files so it survives a launch. */
+internal class FileChatKeyStore(context: Context) : ChatKeyStore {
+    private val file = File(context.filesDir, "chat-key.json")
+    override fun read(): String? = runCatching { file.readText() }.getOrNull()
+    override fun write(json: String) {
+        runCatching { file.writeText(json) }
+    }
+}
+
+data class AppState(
+    val isAuthenticated: Boolean = false,
+    val isLoading: Boolean = false,
+    /** Why the last sign-in attempt failed, for the sign-in screen to show. */
+    val signInError: String? = null,
+    val cloudFiles: List<CloudFile> = emptyList(),
+    val statusMessages: List<String> = emptyList(),
+    val filterRestricted: Boolean = true,
+    val selectedFile: CloudFile? = null,
+    val settingsLoaded: Boolean = false,
+    val settingsTabs: List<SettingsTab> = emptyList(),
+    val settingsChanges: List<String> = emptyList(),
+    val settingsStatus: String = "",
+    val settingsFileName: String = "",
+
+    // The shell: four tabs, and the spoken line each one starts with.
+    val shell: ShellState = ShellState(),
+    val statusLine: String = "",
+    val appVersion: String = "",
+    val accountLabel: String = "",
+    val cloudStatus: String = "Cloud sync: not checked yet",
+
+    // The Party tab.
+    val partyMembers: List<PartyMemberLine> = emptyList(),
+    val invites: List<PartyInvite> = emptyList(),
+    val joinRequests: List<PartyJoinRequest> = emptyList(),
+    val joinability: Joinability? = null,
+    val partyLoaded: Boolean = false,
+    val partyBusy: Boolean = false,
+    val selfAccountId: String = "",
+    val partyId: String = "",
+    val isLeader: Boolean = false,
+    val chatConversationId: String = "",
+
+    // Inviting a friend, and the chat inside the Party tab.
+    val friendQuery: String = "",
+    val friends: List<Friend> = emptyList(),
+    val friendsBusy: Boolean = false,
+    val chatTarget: ChatTarget? = null,
+    val chatTitle: String = "",
+    val chatMessages: List<ChatLine> = emptyList(),
+    val chatText: String = "",
+    val chatBusy: Boolean = false,
+    val chatUnread: Int = 0,
+
+    // App settings, and a switch that waits for his yes.
+    val appSettings: AppSettings = AppSettings.DEFAULT,
+    val settingsPane: SettingsPane = SettingsPane.CHOICE,
+    val pendingSwitch: PendingSwitch? = null,
+
+    // The Mode tab.
+    val usualMode: UsualMode = UsualMode(),
+    val searchQuery: String = "",
+    val searchResults: List<ModeResult> = emptyList(),
+    val searchBusy: Boolean = false,
+
+    // The last sentence to speak, and a number so the screen says each one once.
+    val notice: String = "",
+    val noticeId: Long = 0L
+)
