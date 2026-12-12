@@ -33,6 +33,51 @@ class CloudSyncRecordReplayTest {
     @Test
     fun `list_unexpected_format`() = check("list_unexpected_format")
 
+    // Python names the type of every JSON value it cannot use, and it keeps `5.5` and `5e2`
+    // apart from `5`.
+    @Test
+    fun `list_type_int`() = check("list_type_int")
+
+    @Test
+    fun `list_type_float`() = check("list_type_float")
+
+    @Test
+    fun `list_type_exp`() = check("list_type_exp")
+
+    @Test
+    fun `list_type_bool`() = check("list_type_bool")
+
+    @Test
+    fun `list_type_null`() = check("list_type_null")
+
+    @Test
+    fun `list_type_string`() = check("list_type_string")
+
+    // requests' JSONDecodeError is a RequestException, so Python answers the list call with a
+    // failure sentence, not with "Unexpected response type".
+    @Test
+    fun `list_empty_body`() = check("list_empty_body")
+
+    @Test
+    fun `list_not_json`() = check("list_not_json")
+
+    @Test
+    fun `list_unexpected_keys`() = check("list_unexpected_keys")
+
+    // A file object's numbers are written as Python writes them: `5e2` becomes `500.0`.
+    @Test
+    fun `list_numbers_kept`() = check("list_numbers_kept")
+
+    // Shapes Python cannot read stop the call with its TypeError or AttributeError.
+    @Test
+    fun `list_entry_not_object`() = check("list_entry_not_object")
+
+    @Test
+    fun `list_entries_not_list`() = check("list_entries_not_list")
+
+    @Test
+    fun `list_entry_name_number`() = check("list_entry_name_number")
+
     @Test
     fun `list_redirects`() = check("list_redirects")
 
@@ -92,6 +137,20 @@ class CloudSyncRecordReplayTest {
 
     @Test
     fun `token_exchange_error`() = check("token_exchange_error")
+
+    // Python's `get("errorMessage", "Unknown error")` only defaults a missing key.
+    @Test
+    fun `token_exchange_null_error`() = check("token_exchange_null_error")
+
+    @Test
+    fun `token_exchange_zero_code`() = check("token_exchange_zero_code")
+
+    // The 200 body is read outside Python's try, so a page or a list stops the call.
+    @Test
+    fun `token_exchange_200_not_json`() = check("token_exchange_200_not_json")
+
+    @Test
+    fun `token_exchange_200_list`() = check("token_exchange_200_list")
 
     @Test
     fun `verify_ok`() = check("verify_ok")
@@ -164,7 +223,14 @@ class CloudSyncRecordReplayTest {
         "list_empty_array", "list_empty_folder", "list_files_filtered",
         "list_unexpected_format", "list_redirects", "list_gzip",
         "list_expired_token_401", "list_without_token",
+        "list_type_int", "list_type_float", "list_type_exp", "list_type_bool",
+        "list_type_null", "list_type_string", "list_empty_body", "list_not_json",
+        "list_unexpected_keys", "list_numbers_kept",
         -> CloudSyncBackend.listFilesJson()
+
+        // Python lets these two exceptions out of the module, so the call fails.
+        "list_entry_not_object", "list_entries_not_list", "list_entry_name_number" ->
+            messageOf { CloudSyncBackend.listFilesJson() }
 
         "download_file" ->
             Base64.getEncoder().encodeToString(
@@ -194,7 +260,11 @@ class CloudSyncRecordReplayTest {
 
         "token_exchange_ok" -> CloudSyncBackend.exchangeCodeLoginJson("abc%2Bdef%20ghi")
 
-        "token_exchange_error" -> CloudSyncBackend.exchangeCodeLoginJson("bad-code")
+        "token_exchange_error", "token_exchange_null_error", "token_exchange_zero_code" ->
+            CloudSyncBackend.exchangeCodeLoginJson("bad-code")
+
+        "token_exchange_200_not_json", "token_exchange_200_list" ->
+            messageOf { CloudSyncBackend.exchangeCodeLoginJson("code") }
 
         "verify_ok", "verify_invalid" -> CloudSyncBackend.verifyToken().toString()
 
